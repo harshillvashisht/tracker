@@ -36,6 +36,28 @@ function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
+type PendingTickSave = {
+  day: string;
+  task: TaskName;
+  persisted: boolean;
+  desired: boolean;
+  revision: number;
+};
+
+function updateTick(
+  ticks: Tick[],
+  day: string,
+  task: TaskName,
+  checked: boolean,
+): Tick[] {
+  if (checked) {
+    return ticks.some((tick) => tick.day === day && tick.task === task)
+      ? ticks
+      : [...ticks, { day, task }];
+  }
+  return ticks.filter((tick) => !(tick.day === day && tick.task === task));
+}
+
 function formatWeekRange(weekStart: string): string {
   const start = parseLocalDate(weekStart);
   const end = parseLocalDate(getWeekEnd(weekStart));
@@ -98,7 +120,7 @@ export default function App() {
   const [ticksLoading, setTicksLoading] = useState(false);
   const [ticksReady, setTicksReady] = useState(false);
   const [dataLoadFailed, setDataLoadFailed] = useState(false);
-  const [savingTask, setSavingTask] = useState<TaskName | null>(null);
+  const [savingTickCount, setSavingTickCount] = useState(0);
   const [savingExamWeek, setSavingExamWeek] = useState(false);
   const [editingPreviousDay, setEditingPreviousDay] = useState(false);
   const [pendingExamWeek, setPendingExamWeek] = useState<boolean | null>(null);
@@ -122,6 +144,7 @@ export default function App() {
   const [exportError, setExportError] = useState("");
   const [error, setError] = useState("");
   const examDialogRef = useRef<HTMLDialogElement>(null);
+  const pendingTickSaves = useRef(new Map<string, PendingTickSave>());
   const displayedScoreRef = useRef(0);
   const hasAnimatedScoreRef = useRef(false);
 
@@ -481,7 +504,51 @@ export default function App() {
     }
   }
 
-  async function changeTick(task: TaskName, checked: boolean) {
+  async function persistTick(
+    client: NonNullable<typeof supabaseClient>,
+    key: string,
+    pending: PendingTickSave,
+  ) {
+    setSavingTickCount((count) => count + 1);
+    try {
+      while (pending.desired !== pending.persisted) {
+        const checked = pending.desired;
+        const revision = pending.revision;
+        try {
+          const result = checked
+            ? await client
+                .from("ticks")
+                .insert({ day: pending.day, task: pending.task })
+            : await client
+                .from("ticks")
+                .delete()
+                .eq("day", pending.day)
+                .eq("task", pending.task);
+
+          if (result.error) throw new Error(result.error.message);
+          pending.persisted = checked;
+        } catch (tickError: unknown) {
+          setError(
+            `Could not ${checked ? "save" : "remove"} ${TASK_LABELS[pending.task]}: ${errorMessage(tickError)}`,
+          );
+          if (pending.revision === revision) {
+            pending.desired = pending.persisted;
+            setTicks((current) =>
+              updateTick(current, pending.day, pending.task, pending.persisted),
+            );
+            break;
+          }
+        }
+      }
+    } finally {
+      if (pendingTickSaves.current.get(key) === pending) {
+        pendingTickSaves.current.delete(key);
+      }
+      setSavingTickCount((count) => Math.max(0, count - 1));
+    }
+  }
+
+  function changeTick(task: TaskName, checked: boolean) {
     if (
       !supabaseClient ||
       isSunday ||
@@ -490,43 +557,27 @@ export default function App() {
       return;
     }
 
-    setSavingTask(task);
-    setError("");
-    try {
-      const result = checked
-        ? await supabaseClient
-            .from("ticks")
-            .insert({ day: selectedDay, task })
-        : await supabaseClient
-            .from("ticks")
-            .delete()
-            .eq("day", selectedDay)
-            .eq("task", task);
-
-      if (result.error) {
-        setError(
-          `Could not ${checked ? "save" : "remove"} ${TASK_LABELS[task]}: ${result.error.message}`,
-        );
-      } else {
-        setTicks((current) =>
-          checked
-            ? current.some(
-                (tick) => tick.day === selectedDay && tick.task === task,
-              )
-              ? current
-              : [...current, { day: selectedDay, task }]
-            : current.filter(
-                (tick) => !(tick.day === selectedDay && tick.task === task),
-              ),
-        );
-      }
-    } catch (tickError: unknown) {
-      setError(
-        `Could not ${checked ? "save" : "remove"} ${TASK_LABELS[task]}: ${errorMessage(tickError)}`,
-      );
-    } finally {
-      setSavingTask(null);
+    const client = supabaseClient;
+    const day = selectedDay;
+    const key = `${day}:${task}`;
+    let pending = pendingTickSaves.current.get(key);
+    if (pending) {
+      pending.desired = checked;
+      pending.revision += 1;
+    } else {
+      pending = {
+        day,
+        task,
+        persisted: !checked,
+        desired: checked,
+        revision: 1,
+      };
+      pendingTickSaves.current.set(key, pending);
     }
+
+    setTicks((current) => updateTick(current, day, task, checked));
+    setError("");
+    if (pending.revision === 1) void persistTick(client, key, pending);
   }
 
   async function changeExamWeek(checked: boolean) {
@@ -806,7 +857,7 @@ export default function App() {
                 <button
                   type="button"
                   aria-pressed={!editingPreviousDay}
-                  disabled={savingTask !== null || savingExamWeek}
+                  disabled={savingTickCount > 0 || savingExamWeek}
                   onClick={() => setEditingPreviousDay(false)}
                 >
                   Today
@@ -814,7 +865,7 @@ export default function App() {
                 <button
                   type="button"
                   aria-pressed={editingPreviousDay}
-                  disabled={savingTask !== null || savingExamWeek}
+                  disabled={savingTickCount > 0 || savingExamWeek}
                   onClick={() => setEditingPreviousDay(true)}
                 >
                   Previous day
@@ -826,7 +877,7 @@ export default function App() {
               <input
                 type="checkbox"
                 checked={examWeek}
-                disabled={savingExamWeek || savingTask !== null}
+                disabled={savingExamWeek || savingTickCount > 0}
                 onChange={(event) => {
                   setPendingExamWeek(event.currentTarget.checked);
                 }}
@@ -913,7 +964,6 @@ export default function App() {
                           checked={checked}
                           disabled={
                             paused ||
-                            savingTask !== null ||
                             savingExamWeek
                           }
                           onChange={(event) => {

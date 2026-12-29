@@ -17,6 +17,7 @@
    - Previous working day editing, including Saturday from Monday
    - Confirmed exam-week toggle with paused non-DSA tasks
    - Sunday rest-day view with the finished week's score
+   - Optimistic tick and untick updates with background saves, latest-intent ordering, and visible rollback errors; ticks do not trigger a history refetch
    - Restyled with Option C using live tracker data, animated score feedback, and a custom exam confirmation dialog
 5. Deployment and cross-user verification
    - Deployed to Vercel
