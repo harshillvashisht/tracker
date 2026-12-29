@@ -24,8 +24,14 @@
    - Verified a second test user cannot read or change my rows
 6. Final design direction
    - Selected Option C and recorded its visual tokens and behaviors in DESIGN.md
+7. Month screen
+   - Responsive Today/Month views with mobile bottom tabs and a side-by-side laptop layout
+   - Historical ticks and exam weeks drive the activity calendar and existing weekly/monthly scoring
+   - Finished weeks show grades, best/worst markers, and exam tags; current week stays in progress
+   - Month navigation and saved month notes use the existing Supabase table
+   - Empty months show no score or grade
 ## Next
-1. Build Month and Year screens, including month notes
+1. Build Year screen
 2. Add export and import, with a round-trip test
 3. Verify the import/export score round-trip
 ## Design concepts

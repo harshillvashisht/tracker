@@ -4,8 +4,11 @@ import {
   addDays,
   countTaskDays,
   formatLocalDate,
+  getFirstTickDay,
+  getMonthScore,
   getPreviousWorkingDay,
   getWeekEnd,
+  getWeekMonth,
   getWeekStart,
   parseLocalDate,
   scoreWeek,
@@ -48,6 +51,23 @@ function formatWeekRange(weekStart: string): string {
   return `${startLabel}–${endLabel}`;
 }
 
+function formatMonthLabel(month: string): string {
+  const [year, monthNumber] = month.split("-").map(Number);
+  return parseLocalDate(
+    `${year}-${String(monthNumber).padStart(2, "0")}-01`,
+  ).toLocaleDateString("en-US", { month: "long", year: "numeric" });
+}
+
+function formatGrade(grade: string | null): string {
+  return grade ? `${grade[0].toUpperCase()}${grade.slice(1)}` : "--";
+}
+
+function shiftMonth(month: string, amount: number): string {
+  const [year, monthNumber] = month.split("-").map(Number);
+  const shifted = new Date(year, monthNumber - 1 + amount, 1, 12);
+  return `${shifted.getFullYear()}-${String(shifted.getMonth() + 1).padStart(2, "0")}`;
+}
+
 export default function App() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -65,6 +85,14 @@ export default function App() {
   const [displayedScore, setDisplayedScore] = useState(0);
   const [scoreSegmentsFilled, setScoreSegmentsFilled] = useState(false);
   const [today] = useState(() => formatLocalDate(new Date()));
+  const [selectedMonth, setSelectedMonth] = useState(() => today.slice(0, 7));
+  const [mobileView, setMobileView] = useState<"today" | "month">("today");
+  const [monthNote, setMonthNote] = useState("");
+  const [savedMonthNote, setSavedMonthNote] = useState("");
+  const [monthNoteLoading, setMonthNoteLoading] = useState(false);
+  const [monthNoteReady, setMonthNoteReady] = useState(false);
+  const [savingMonthNote, setSavingMonthNote] = useState(false);
+  const [monthNoteError, setMonthNoteError] = useState("");
   const [error, setError] = useState("");
   const examDialogRef = useRef<HTMLDialogElement>(null);
   const displayedScoreRef = useRef(0);
@@ -87,6 +115,42 @@ export default function App() {
     { weekday: "long", month: "short", day: "numeric" },
   );
   const weekRange = formatWeekRange(selectedWeekStart);
+  const monthResult = getMonthScore(ticks, examWeekStarts, selectedMonth, today);
+  const firstTickDay = getFirstTickDay(ticks);
+  const currentWeekBelongsToMonth =
+    !isSunday &&
+    getWeekMonth(currentWeekStart) === selectedMonth &&
+    firstTickDay !== null &&
+    getWeekEnd(currentWeekStart) >= firstTickDay;
+  const bestWeekScore =
+    monthResult.weeks.length > 0
+      ? Math.max(...monthResult.weeks.map(({ score }) => score))
+      : null;
+  const worstWeekScore =
+    monthResult.weeks.length > 0
+      ? Math.min(...monthResult.weeks.map(({ score }) => score))
+      : null;
+  const monthStartDate = parseLocalDate(`${selectedMonth}-01`);
+  const monthLastDate = formatLocalDate(
+    new Date(
+      monthStartDate.getFullYear(),
+      monthStartDate.getMonth() + 1,
+      0,
+      12,
+    ),
+  );
+  const calendarStart = getWeekStart(`${selectedMonth}-01`);
+  const calendarEnd = addDays(getWeekStart(monthLastDate), 6);
+  const calendarDays: string[] = [];
+  for (let day = calendarStart; day <= calendarEnd; day = addDays(day, 1)) {
+    calendarDays.push(day);
+  }
+  const activityByDay = new Map<string, Set<TaskName>>();
+  for (const tick of ticks) {
+    const tasks = activityByDay.get(tick.day) ?? new Set<TaskName>();
+    tasks.add(tick.task);
+    activityByDay.set(tick.day, tasks);
+  }
 
   useEffect(() => {
     if (!supabaseClient) {
@@ -128,7 +192,8 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    if (!supabaseClient || !session) {
+    const client = supabaseClient;
+    if (!client || !session) {
       setTicks([]);
       setExamWeekStarts([]);
       setTicksLoading(false);
@@ -142,8 +207,6 @@ export default function App() {
     }
 
     let active = true;
-    const firstLoadedDay = addDays(currentWeekStart, -7);
-    const lastLoadedDay = getWeekEnd(currentWeekStart);
     setTicks([]);
     setExamWeekStarts([]);
     setTicksLoading(true);
@@ -153,47 +216,53 @@ export default function App() {
 
     void (async () => {
       try {
-        const [tickResult, examWeekResult] = await Promise.all([
-          supabaseClient
-            .from("ticks")
-            .select("day, task")
-            .gte("day", firstLoadedDay)
-            .lte("day", lastLoadedDay),
-          supabaseClient
-            .from("exam_weeks")
-            .select("week_start")
-            .gte("week_start", firstLoadedDay)
-            .lte("week_start", currentWeekStart),
+        const pageSize = 1000;
+        const loadTicks = async () => {
+          const rows: Tick[] = [];
+          for (let offset = 0; ; offset += pageSize) {
+            const result = await client
+              .from("ticks")
+              .select("day, task")
+              .order("day", { ascending: true })
+              .range(offset, offset + pageSize - 1);
+            if (result.error) throw new Error(`Could not load ticks: ${result.error.message}`);
+            const page = result.data ?? [];
+            rows.push(
+              ...page.flatMap((row) =>
+                isTaskName(row.task) ? [{ day: row.day, task: row.task }] : [],
+              ),
+            );
+            if (page.length < pageSize) return rows;
+          }
+        };
+        const loadExamWeeks = async () => {
+          const rows: string[] = [];
+          for (let offset = 0; ; offset += pageSize) {
+            const result = await client
+              .from("exam_weeks")
+              .select("week_start")
+              .order("week_start", { ascending: true })
+              .range(offset, offset + pageSize - 1);
+            if (result.error) {
+              throw new Error(`Could not load exam weeks: ${result.error.message}`);
+            }
+            const page = result.data ?? [];
+            rows.push(...page.map((row) => row.week_start));
+            if (page.length < pageSize) return rows;
+          }
+        };
+        const [loadedTicks, loadedExamWeeks] = await Promise.all([
+          loadTicks(),
+          loadExamWeeks(),
         ]);
         if (!active) return;
 
-        const loadErrors: string[] = [];
-        if (tickResult.error) {
-          loadErrors.push(`Could not load ticks: ${tickResult.error.message}`);
-        } else {
-          setTicks(
-            (tickResult.data ?? []).flatMap((row) =>
-              isTaskName(row.task) ? [{ day: row.day, task: row.task }] : [],
-            ),
-          );
-        }
-        if (examWeekResult.error) {
-          loadErrors.push(
-            `Could not load exam weeks: ${examWeekResult.error.message}`,
-          );
-        } else {
-          setExamWeekStarts(
-            (examWeekResult.data ?? []).map((row) => row.week_start),
-          );
-        }
-        if (loadErrors.length > 0) {
-          setDataLoadFailed(true);
-          setError(loadErrors.join(" "));
-        }
+        setTicks(loadedTicks);
+        setExamWeekStarts(loadedExamWeeks);
       } catch (loadError: unknown) {
         if (active) {
           setDataLoadFailed(true);
-          setError(`Could not load Today data: ${errorMessage(loadError)}`);
+          setError(`Could not load tracker history: ${errorMessage(loadError)}`);
         }
       } finally {
         if (active) {
@@ -207,6 +276,56 @@ export default function App() {
       active = false;
     };
   }, [session, currentWeekStart]);
+
+  useEffect(() => {
+    const client = supabaseClient;
+    if (!client || !session) {
+      setMonthNote("");
+      setSavedMonthNote("");
+      setMonthNoteLoading(false);
+      setMonthNoteReady(false);
+      setMonthNoteError("");
+      return;
+    }
+
+    let active = true;
+    setMonthNote("");
+    setSavedMonthNote("");
+    setMonthNoteLoading(true);
+    setMonthNoteReady(false);
+    setMonthNoteError("");
+
+    void (async () => {
+      try {
+        const { data, error: noteLoadError } = await client
+          .from("month_notes")
+          .select("note")
+          .eq("month", `${selectedMonth}-01`)
+          .maybeSingle();
+        if (!active) return;
+        if (noteLoadError) {
+          setMonthNoteError(`Could not load this month’s note: ${noteLoadError.message}`);
+          return;
+        }
+        const note = data?.note ?? "";
+        setMonthNote(note);
+        setSavedMonthNote(note);
+        setMonthNoteReady(true);
+      } catch (noteLoadError: unknown) {
+        if (active) {
+          setMonthNoteError(
+            `Could not load this month’s note: ${errorMessage(noteLoadError)}`,
+          );
+        }
+      } finally {
+        if (active) setMonthNoteLoading(false);
+      }
+    })();
+
+    return () => {
+      active = false;
+    };
+  }, [selectedMonth, session]);
 
   useEffect(() => {
     const dialog = examDialogRef.current;
@@ -372,6 +491,48 @@ export default function App() {
     }
   }
 
+  async function saveMonthNote() {
+    if (
+      !supabaseClient ||
+      savingMonthNote ||
+      monthNoteLoading ||
+      !monthNoteReady
+    ) {
+      return;
+    }
+
+    const month = selectedMonth;
+    const note = monthNote.trim();
+    setSavingMonthNote(true);
+    setMonthNoteError("");
+    try {
+      const result = note
+        ? await supabaseClient
+            .from("month_notes")
+            .upsert(
+              { month: `${month}-01`, note },
+              { onConflict: "user_id,month" },
+            )
+        : await supabaseClient
+            .from("month_notes")
+            .delete()
+            .eq("month", `${month}-01`);
+
+      if (result.error) {
+        setMonthNoteError(`Could not save this month’s note: ${result.error.message}`);
+      } else {
+        setMonthNote(note);
+        setSavedMonthNote(note);
+      }
+    } catch (noteSaveError: unknown) {
+      setMonthNoteError(
+        `Could not save this month’s note: ${errorMessage(noteSaveError)}`,
+      );
+    } finally {
+      setSavingMonthNote(false);
+    }
+  }
+
   async function signOut() {
     if (!supabaseClient) return;
 
@@ -468,7 +629,7 @@ export default function App() {
       : "Only DSA counts toward last week's score.";
 
   return (
-    <main className="app-shell">
+    <main className="app-shell" data-mobile-view={mobileView}>
       <header className="masthead">
         <a className="brand" href="/" aria-label="Steady home">
           <span className="brand-mark" aria-hidden="true" />
@@ -482,7 +643,8 @@ export default function App() {
         </div>
       </header>
 
-      <section className="today-panel" aria-labelledby="today-title">
+      <div className="tracker-layout">
+        <section className="today-panel" aria-labelledby="today-title">
         <div className="section-heading">
           <div>
             <h1 id="today-title" className="date-heading" key={selectedDay}>
@@ -645,7 +807,205 @@ export default function App() {
           </>
         )}
         {error && <p className="error-message" role="alert">{error}</p>}
-      </section>
+        </section>
+
+        <section className="month-panel" aria-labelledby="month-title">
+          <div className="section-heading month-heading">
+            <div>
+              <h2 id="month-title">{formatMonthLabel(selectedMonth)}</h2>
+              <p className="month-meta">
+                Month score
+                <strong>
+                  {monthResult.score === null
+                    ? "--"
+                    : `${monthResult.score} · ${formatGrade(monthResult.grade)}`}
+                </strong>
+              </p>
+            </div>
+            <div className="month-navigation" role="group" aria-label="Month navigation">
+              <button
+                type="button"
+                aria-label="Previous month"
+                disabled={
+                  monthNoteLoading ||
+                  savingMonthNote ||
+                  monthNote.trim() !== savedMonthNote
+                }
+                onClick={() => setSelectedMonth((month) => shiftMonth(month, -1))}
+              >
+                ‹
+              </button>
+              <button
+                type="button"
+                aria-label="Next month"
+                disabled={
+                  monthNoteLoading ||
+                  savingMonthNote ||
+                  monthNote.trim() !== savedMonthNote
+                }
+                onClick={() => setSelectedMonth((month) => shiftMonth(month, 1))}
+              >
+                ›
+              </button>
+            </div>
+          </div>
+
+          {ticksLoading ? (
+            <p className="loading-message">Loading month history…</p>
+          ) : dataLoadFailed ? (
+            <p className="error-message" role="alert">{error}</p>
+          ) : (
+            <>
+              <div className="month-calendar" aria-label={`${formatMonthLabel(selectedMonth)} activity`}>
+                <div className="month-weekdays" aria-hidden="true">
+                  <span>M</span><span>T</span><span>W</span><span>T</span>
+                  <span>F</span><span>S</span><span>S</span>
+                </div>
+                <div className="month-days">
+                  {calendarDays.map((day, index) => {
+                    const date = parseLocalDate(day);
+                    const dayTasks = activityByDay.get(day);
+                    const count = date.getDay() === 0 ? 0 : dayTasks?.size ?? 0;
+                    const previousActive =
+                      count > 0 &&
+                      (activityByDay.get(addDays(day, -1))?.size ?? 0) > 0;
+                    const nextActive =
+                      count > 0 &&
+                      (activityByDay.get(addDays(day, 1))?.size ?? 0) > 0;
+                    const classes = [
+                      "month-day",
+                      day.slice(0, 7) !== selectedMonth ? "outside" : "",
+                      date.getDay() === 0 ? "rest" : "",
+                      count > 0
+                        ? `active active-${count <= 2 ? "low" : count <= 4 ? "mid" : "high"}`
+                        : "",
+                      count > 0 && !previousActive ? "start" : "",
+                      count > 0 && !nextActive ? "end" : "",
+                      count > 0 && !previousActive && !nextActive ? "solo" : "",
+                      day === today ? "today" : "",
+                    ]
+                      .filter(Boolean)
+                      .join(" ");
+
+                    return (
+                      <span
+                        className={classes}
+                        key={day}
+                        style={{ "--day-index": index } as CSSProperties}
+                        aria-label={`${date.toLocaleDateString("en-US", {
+                          weekday: "long",
+                          month: "long",
+                          day: "numeric",
+                        })}: ${count} tasks done`}
+                      >
+                        {date.getDate()}
+                      </span>
+                    );
+                  })}
+                </div>
+              </div>
+              <div className="month-activity-legend" aria-label="Activity levels">
+                <span><i className="low" aria-hidden="true" />1–2 tasks</span>
+                <span><i className="mid" aria-hidden="true" />3–4 tasks</span>
+                <span><i className="high" aria-hidden="true" />5–6 tasks</span>
+              </div>
+
+              <div className="week-list" aria-label={`${formatMonthLabel(selectedMonth)} weekly scores`}>
+                {monthResult.weeks.map((week) => {
+                  const isBest = week.score === bestWeekScore;
+                  const isWorst = week.score === worstWeekScore;
+                  const weekNotes = [
+                    week.weekStart.slice(0, 7) !== selectedMonth
+                      ? `Assigned to ${formatMonthLabel(selectedMonth)}`
+                      : "",
+                    week.exam ? "Exam week · DSA only" : "",
+                  ].filter(Boolean);
+                  const distinctions = [
+                    isBest ? "Best" : "",
+                    isWorst ? "Worst" : "",
+                  ].filter(Boolean);
+
+                  return (
+                    <div className="week-row" key={week.weekStart}>
+                      <span className="week-date">
+                        {formatWeekRange(week.weekStart)}
+                        {weekNotes.length > 0 && <small>{weekNotes.join(" · ")}</small>}
+                      </span>
+                      <strong className="week-score">{week.score}</strong>
+                      <span className={`week-grade${distinctions.length > 0 ? " emphasis" : ""}`}>
+                        {distinctions.length > 0 && `${distinctions.join(" / ")} · `}
+                        {formatGrade(week.grade)}
+                      </span>
+                    </div>
+                  );
+                })}
+                {currentWeekBelongsToMonth && (
+                  <div className="week-row current" key={currentWeekStart}>
+                    <span className="week-date">
+                      {formatWeekRange(currentWeekStart)}
+                      <small>
+                        {examWeekStarts.includes(currentWeekStart)
+                          ? "In progress · Exam week · DSA only"
+                          : "In progress"}
+                      </small>
+                    </span>
+                    <strong className="week-score">--</strong>
+                    <span className="week-grade">In progress</span>
+                  </div>
+                )}
+                {monthResult.weeks.length === 0 && (
+                  <p className="month-empty">No finished weeks in this month yet.</p>
+                )}
+              </div>
+            </>
+          )}
+
+          <div className="month-note-editor">
+            <label htmlFor="month-note">Month note</label>
+            <textarea
+              id="month-note"
+              value={monthNote}
+              disabled={monthNoteLoading || savingMonthNote || !monthNoteReady}
+              placeholder="What shaped this month?"
+              onChange={(event) => {
+                setMonthNote(event.currentTarget.value);
+                setMonthNoteError("");
+              }}
+            />
+            <div className="month-note-actions">
+              <span className="month-note-status" aria-live="polite">
+                {monthNoteLoading
+                  ? "Loading note…"
+                  : !monthNoteReady
+                    ? "Note unavailable"
+                  : savingMonthNote
+                    ? "Saving…"
+                    : monthNote.trim() === savedMonthNote
+                      ? savedMonthNote
+                        ? "Saved"
+                        : ""
+                      : "Unsaved changes"}
+              </span>
+              <button
+                type="button"
+                disabled={
+                  monthNoteLoading ||
+                  savingMonthNote ||
+                  !monthNoteReady ||
+                  monthNote.trim() === savedMonthNote
+                }
+                onClick={() => void saveMonthNote()}
+              >
+                Save note
+              </button>
+            </div>
+            {monthNoteError && (
+              <p className="error-message" role="alert">{monthNoteError}</p>
+            )}
+          </div>
+        </section>
+      </div>
+
       <dialog
         ref={examDialogRef}
         className="exam-dialog"
@@ -682,6 +1042,22 @@ export default function App() {
           </button>
         </div>
       </dialog>
+      <nav className="phone-tabs" aria-label="Tracker views">
+        <button
+          type="button"
+          aria-pressed={mobileView === "today"}
+          onClick={() => setMobileView("today")}
+        >
+          Today
+        </button>
+        <button
+          type="button"
+          aria-pressed={mobileView === "month"}
+          onClick={() => setMobileView("month")}
+        >
+          Month
+        </button>
+      </nav>
     </main>
   );
 }
