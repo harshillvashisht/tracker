@@ -44,6 +44,71 @@ type PendingTickSave = {
   revision: number;
 };
 
+type TrackerCache = {
+  version: 1;
+  ticks: Tick[];
+  examWeekStarts: string[];
+  monthNotes: Record<string, string>;
+};
+
+const TRACKER_CACHE_PREFIX = "steady-tracker-cache-v1:";
+
+function emptyTrackerCache(): TrackerCache {
+  return { version: 1, ticks: [], examWeekStarts: [], monthNotes: {} };
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function readTrackerCache(userId: string): TrackerCache | null {
+  const serialized = window.localStorage.getItem(
+    `${TRACKER_CACHE_PREFIX}${userId}`,
+  );
+  if (serialized === null) return null;
+
+  let value: unknown;
+  try {
+    value = JSON.parse(serialized);
+  } catch (cacheError: unknown) {
+    throw new Error(`Saved tracker data is invalid: ${errorMessage(cacheError)}`);
+  }
+
+  if (
+    !isRecord(value) ||
+    value.version !== 1 ||
+    !Array.isArray(value.ticks) ||
+    !value.ticks.every(
+      (tick) =>
+        isRecord(tick) &&
+        typeof tick.day === "string" &&
+        isTaskName(String(tick.task)),
+    ) ||
+    !Array.isArray(value.examWeekStarts) ||
+    !value.examWeekStarts.every((weekStart) => typeof weekStart === "string") ||
+    !isRecord(value.monthNotes) ||
+    !Object.entries(value.monthNotes).every(
+      ([month, note]) => /^\d{4}-\d{2}$/.test(month) && typeof note === "string",
+    )
+  ) {
+    throw new Error("Saved tracker data has an unsupported format.");
+  }
+
+  return {
+    version: 1,
+    ticks: value.ticks as Tick[],
+    examWeekStarts: value.examWeekStarts as string[],
+    monthNotes: value.monthNotes as Record<string, string>,
+  };
+}
+
+function writeTrackerCache(userId: string, cache: TrackerCache): void {
+  window.localStorage.setItem(
+    `${TRACKER_CACHE_PREFIX}${userId}`,
+    JSON.stringify(cache),
+  );
+}
+
 function updateTick(
   ticks: Tick[],
   day: string,
@@ -117,9 +182,11 @@ export default function App() {
   const [authLoading, setAuthLoading] = useState(true);
   const [ticks, setTicks] = useState<Tick[]>([]);
   const [examWeekStarts, setExamWeekStarts] = useState<string[]>([]);
-  const [ticksLoading, setTicksLoading] = useState(false);
+  const [ticksLoading, setTicksLoading] = useState(true);
   const [ticksReady, setTicksReady] = useState(false);
   const [dataLoadFailed, setDataLoadFailed] = useState(false);
+  const [historySnapshotAvailable, setHistorySnapshotAvailable] = useState(false);
+  const [historyFresh, setHistoryFresh] = useState(false);
   const [savingTickCount, setSavingTickCount] = useState(0);
   const [savingExamWeek, setSavingExamWeek] = useState(false);
   const [editingPreviousDay, setEditingPreviousDay] = useState(false);
@@ -145,6 +212,9 @@ export default function App() {
   const [error, setError] = useState("");
   const examDialogRef = useRef<HTMLDialogElement>(null);
   const pendingTickSaves = useRef(new Map<string, PendingTickSave>());
+  const trackerCacheRef = useRef<TrackerCache | null>(null);
+  const cacheHasHistoryRef = useRef(false);
+  const sessionRef = useRef<Session | null>(null);
   const displayedScoreRef = useRef(0);
   const hasAnimatedScoreRef = useRef(false);
 
@@ -160,6 +230,7 @@ export default function App() {
       tick.day <= getWeekEnd(selectedWeekStart),
   );
   const weekScore = scoreWeek(weekTicks, selectedWeekStart, examWeek);
+  const isSyncing = ticksLoading || monthNoteLoading || yearNotesLoading;
   const selectedDateLabel = parseLocalDate(selectedDay).toLocaleDateString(
     "en-US",
     { weekday: "long", month: "short", day: "numeric" },
@@ -203,6 +274,27 @@ export default function App() {
     activityByDay.set(tick.day, tasks);
   }
 
+  function updateTrackerCache(
+    userId: string,
+    updates: Partial<Omit<TrackerCache, "version">>,
+  ) {
+    if (updates.ticks !== undefined || updates.examWeekStarts !== undefined) {
+      cacheHasHistoryRef.current = true;
+    }
+    const next = {
+      ...(trackerCacheRef.current ?? emptyTrackerCache()),
+      ...updates,
+      version: 1 as const,
+    };
+    trackerCacheRef.current = next;
+    if (!cacheHasHistoryRef.current) return;
+    try {
+      writeTrackerCache(userId, next);
+    } catch (cacheError: unknown) {
+      setError(`Could not save tracker cache: ${errorMessage(cacheError)}`);
+    }
+  }
+
   useEffect(() => {
     if (!supabaseClient) {
       setAuthLoading(false);
@@ -212,9 +304,22 @@ export default function App() {
     let active = true;
     const {
       data: { subscription },
-    } = supabaseClient.auth.onAuthStateChange((_event, nextSession) => {
+    } = supabaseClient.auth.onAuthStateChange((event, nextSession) => {
+      const previousSession = sessionRef.current;
+      sessionRef.current = nextSession;
       setSession(nextSession);
       setError("");
+      if (event === "SIGNED_OUT" && previousSession) {
+        try {
+          window.localStorage.removeItem(
+            `${TRACKER_CACHE_PREFIX}${previousSession.user.id}`,
+          );
+          trackerCacheRef.current = null;
+          cacheHasHistoryRef.current = false;
+        } catch (cacheError: unknown) {
+          setError(`Could not clear tracker cache: ${errorMessage(cacheError)}`);
+        }
+      }
     });
 
     void supabaseClient.auth
@@ -224,6 +329,7 @@ export default function App() {
         if (sessionError) {
           setError(`Could not restore your session: ${sessionError.message}`);
         } else {
+          sessionRef.current = data.session;
           setSession(data.session);
         }
       })
@@ -243,6 +349,42 @@ export default function App() {
   }, []);
 
   useEffect(() => {
+    if (!session) {
+      trackerCacheRef.current = null;
+      cacheHasHistoryRef.current = false;
+      setTicks([]);
+      setExamWeekStarts([]);
+      setYearNotes({});
+      setMonthNote("");
+      setSavedMonthNote("");
+      setMonthNoteReady(false);
+      setHistorySnapshotAvailable(false);
+      setHistoryFresh(false);
+      setTicksReady(false);
+      setDataLoadFailed(false);
+      return;
+    }
+
+    setError("");
+    let cached: TrackerCache | null = null;
+    try {
+      cached = readTrackerCache(session.user.id);
+    } catch (cacheError: unknown) {
+      setError(`Could not read tracker cache: ${errorMessage(cacheError)}`);
+    }
+    trackerCacheRef.current = cached;
+    cacheHasHistoryRef.current = cached !== null;
+    setTicks(cached?.ticks ?? []);
+    setExamWeekStarts(cached?.examWeekStarts ?? []);
+    setYearNotes(cached?.monthNotes ?? {});
+    setMonthNoteReady(false);
+    setHistorySnapshotAvailable(cached !== null);
+    setHistoryFresh(false);
+    setTicksReady(cached !== null);
+    setDataLoadFailed(false);
+  }, [session]);
+
+  useEffect(() => {
     const client = supabaseClient;
     if (!client || !session) {
       setTicks([]);
@@ -250,6 +392,8 @@ export default function App() {
       setTicksLoading(false);
       setTicksReady(false);
       setDataLoadFailed(false);
+      setHistorySnapshotAvailable(false);
+      setHistoryFresh(false);
       displayedScoreRef.current = 0;
       hasAnimatedScoreRef.current = false;
       setDisplayedScore(0);
@@ -258,12 +402,9 @@ export default function App() {
     }
 
     let active = true;
-    setTicks([]);
-    setExamWeekStarts([]);
     setTicksLoading(true);
-    setTicksReady(false);
+    setHistoryFresh(false);
     setDataLoadFailed(false);
-    setError("");
 
     void (async () => {
       try {
@@ -308,8 +449,15 @@ export default function App() {
         ]);
         if (!active) return;
 
+        setError("");
         setTicks(loadedTicks);
         setExamWeekStarts(loadedExamWeeks);
+        setHistorySnapshotAvailable(true);
+        setHistoryFresh(true);
+        updateTrackerCache(session.user.id, {
+          ticks: loadedTicks,
+          examWeekStarts: loadedExamWeeks,
+        });
       } catch (loadError: unknown) {
         if (active) {
           setDataLoadFailed(true);
@@ -340,8 +488,10 @@ export default function App() {
     }
 
     let active = true;
-    setMonthNote("");
-    setSavedMonthNote("");
+    const cachedNote =
+      trackerCacheRef.current?.monthNotes[selectedMonth] ?? "";
+    setMonthNote(cachedNote);
+    setSavedMonthNote(cachedNote);
     setMonthNoteLoading(true);
     setMonthNoteReady(false);
     setMonthNoteError("");
@@ -362,6 +512,12 @@ export default function App() {
         setMonthNote(note);
         setSavedMonthNote(note);
         setMonthNoteReady(true);
+        const monthNotes = {
+          ...(trackerCacheRef.current?.monthNotes ?? {}),
+        };
+        if (note) monthNotes[selectedMonth] = note;
+        else delete monthNotes[selectedMonth];
+        updateTrackerCache(session.user.id, { monthNotes });
       } catch (noteLoadError: unknown) {
         if (active) {
           setMonthNoteError(
@@ -388,7 +544,12 @@ export default function App() {
     }
 
     let active = true;
-    setYearNotes({});
+    const cachedYearNotes = Object.fromEntries(
+      Object.entries(trackerCacheRef.current?.monthNotes ?? {}).filter(
+        ([month]) => month.startsWith(`${selectedYear}-`),
+      ),
+    );
+    setYearNotes(cachedYearNotes);
     setYearNotesLoading(true);
     setYearNotesError("");
 
@@ -404,11 +565,19 @@ export default function App() {
           setYearNotesError(`Could not load this year’s notes: ${notesLoadError.message}`);
           return;
         }
-        setYearNotes(
-          Object.fromEntries(
-            (data ?? []).map((row) => [row.month.slice(0, 7), row.note]),
-          ),
+        const freshYearNotes = Object.fromEntries(
+          (data ?? []).map((row) => [row.month.slice(0, 7), row.note]),
         );
+        setYearNotes(freshYearNotes);
+        const monthNotes = {
+          ...(trackerCacheRef.current?.monthNotes ?? {}),
+        };
+        for (const month of Object.keys(monthNotes)) {
+          if (month.startsWith(`${selectedYear}-`)) delete monthNotes[month];
+        }
+        updateTrackerCache(session.user.id, {
+          monthNotes: { ...monthNotes, ...freshYearNotes },
+        });
       } catch (notesLoadError: unknown) {
         if (active) {
           setYearNotesError(
@@ -480,7 +649,10 @@ export default function App() {
   }, [dataLoadFailed, session, ticksReady, weekScore]);
 
   useEffect(() => {
-    if (!session || ticksLoading || dataLoadFailed) {
+    if (
+      !session ||
+      (!historySnapshotAvailable && (ticksLoading || dataLoadFailed))
+    ) {
       setScoreSegmentsFilled(false);
       return;
     }
@@ -488,7 +660,7 @@ export default function App() {
     setScoreSegmentsFilled(false);
     const frame = requestAnimationFrame(() => setScoreSegmentsFilled(true));
     return () => cancelAnimationFrame(frame);
-  }, [dataLoadFailed, session, ticksLoading, weekScore]);
+  }, [dataLoadFailed, historySnapshotAvailable, session, ticksLoading, weekScore]);
 
   async function signIn(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -508,6 +680,7 @@ export default function App() {
     client: NonNullable<typeof supabaseClient>,
     key: string,
     pending: PendingTickSave,
+    userId: string,
   ) {
     setSavingTickCount((count) => count + 1);
     try {
@@ -544,6 +717,17 @@ export default function App() {
       if (pendingTickSaves.current.get(key) === pending) {
         pendingTickSaves.current.delete(key);
       }
+      if (sessionRef.current?.user.id === userId) {
+        const cachedTicks = trackerCacheRef.current?.ticks ?? [];
+        updateTrackerCache(userId, {
+          ticks: updateTick(
+            cachedTicks,
+            pending.day,
+            pending.task,
+            pending.persisted,
+          ),
+        });
+      }
       setSavingTickCount((count) => Math.max(0, count - 1));
     }
   }
@@ -551,6 +735,8 @@ export default function App() {
   function changeTick(task: TaskName, checked: boolean) {
     if (
       !supabaseClient ||
+      !session ||
+      !historyFresh ||
       isSunday ||
       (examWeek && task !== "dsa")
     ) {
@@ -577,11 +763,13 @@ export default function App() {
 
     setTicks((current) => updateTick(current, day, task, checked));
     setError("");
-    if (pending.revision === 1) void persistTick(client, key, pending);
+    if (pending.revision === 1) {
+      void persistTick(client, key, pending, session.user.id);
+    }
   }
 
   async function changeExamWeek(checked: boolean) {
-    if (!supabaseClient) return;
+    if (!supabaseClient || !session || !historyFresh) return;
 
     setSavingExamWeek(true);
     setError("");
@@ -600,13 +788,15 @@ export default function App() {
           `Could not ${checked ? "mark" : "unmark"} exam week: ${result.error.message}`,
         );
       } else {
-        setExamWeekStarts((current) =>
-          checked
-            ? current.includes(selectedWeekStart)
-              ? current
-              : [...current, selectedWeekStart]
-            : current.filter((weekStart) => weekStart !== selectedWeekStart),
-        );
+        const next = checked
+          ? examWeekStarts.includes(selectedWeekStart)
+            ? examWeekStarts
+            : [...examWeekStarts, selectedWeekStart]
+          : examWeekStarts.filter((weekStart) => weekStart !== selectedWeekStart);
+        setExamWeekStarts(next);
+        if (sessionRef.current?.user.id === session.user.id) {
+          updateTrackerCache(session.user.id, { examWeekStarts: next });
+        }
       }
     } catch (examError: unknown) {
       setError(
@@ -620,6 +810,7 @@ export default function App() {
   async function saveMonthNote() {
     if (
       !supabaseClient ||
+      !session ||
       savingMonthNote ||
       monthNoteLoading ||
       !monthNoteReady
@@ -650,6 +841,14 @@ export default function App() {
         setMonthNote(note);
         setSavedMonthNote(note);
         setYearNotes((notes) => ({ ...notes, [month]: note }));
+        if (sessionRef.current?.user.id === session.user.id) {
+          const monthNotes = {
+            ...(trackerCacheRef.current?.monthNotes ?? {}),
+          };
+          if (note) monthNotes[month] = note;
+          else delete monthNotes[month];
+          updateTrackerCache(session.user.id, { monthNotes });
+        }
       }
     } catch (noteSaveError: unknown) {
       setMonthNoteError(
@@ -661,11 +860,24 @@ export default function App() {
   }
 
   async function signOut() {
-    if (!supabaseClient) return;
+    if (!supabaseClient || !session) return;
 
     try {
       const { error: signOutError } = await supabaseClient.auth.signOut();
-      if (signOutError) setError(`Could not sign out: ${signOutError.message}`);
+      if (signOutError) {
+        setError(`Could not sign out: ${signOutError.message}`);
+      } else {
+        try {
+          window.localStorage.removeItem(
+            `${TRACKER_CACHE_PREFIX}${session.user.id}`,
+          );
+        } catch (cacheError: unknown) {
+          setError(`Could not clear tracker cache: ${errorMessage(cacheError)}`);
+        }
+        trackerCacheRef.current = null;
+        cacheHasHistoryRef.current = false;
+        sessionRef.current = null;
+      }
     } catch (signOutError: unknown) {
       setError(`Could not sign out: ${errorMessage(signOutError)}`);
     }
@@ -834,6 +1046,12 @@ export default function App() {
           </button>
         </div>
       </header>
+      {isSyncing && (
+        <p className="sync-status" role="status">Syncing…</p>
+      )}
+      {dataLoadFailed && historySnapshotAvailable && error && (
+        <p className="error-message" role="alert">{error}</p>
+      )}
       {exportError && <p className="error-message" role="alert">{exportError}</p>}
 
       <div className="tracker-layout">
@@ -877,7 +1095,7 @@ export default function App() {
               <input
                 type="checkbox"
                 checked={examWeek}
-                disabled={savingExamWeek || savingTickCount > 0}
+                disabled={!historyFresh || savingExamWeek || savingTickCount > 0}
                 onChange={(event) => {
                   setPendingExamWeek(event.currentTarget.checked);
                 }}
@@ -888,9 +1106,9 @@ export default function App() {
           </div>
         </div>
 
-        {ticksLoading ? (
+        {ticksLoading && !historySnapshotAvailable ? (
           <p className="loading-message">Loading this week’s data…</p>
-        ) : dataLoadFailed ? null : (
+        ) : !historySnapshotAvailable ? null : (
           <>
             <div className="score-row">
               <strong
@@ -963,6 +1181,7 @@ export default function App() {
                           type="checkbox"
                           checked={checked}
                           disabled={
+                            !historyFresh ||
                             paused ||
                             savingExamWeek
                           }
@@ -998,7 +1217,9 @@ export default function App() {
             )}
           </>
         )}
-        {error && <p className="error-message" role="alert">{error}</p>}
+        {error && !(dataLoadFailed && historySnapshotAvailable) && (
+          <p className="error-message" role="alert">{error}</p>
+        )}
         </section>
 
         <div className="history-panel">
@@ -1059,9 +1280,9 @@ export default function App() {
             </div>
           </div>
 
-          {ticksLoading ? (
+          {ticksLoading && !historySnapshotAvailable ? (
             <p className="loading-message">Loading month history…</p>
-          ) : dataLoadFailed ? (
+          ) : !historySnapshotAvailable ? (
             <p className="error-message" role="alert">{error}</p>
           ) : (
             <>
@@ -1243,9 +1464,9 @@ export default function App() {
               </button>
             </div>
           </div>
-          {ticksLoading || yearNotesLoading ? (
+          {!historySnapshotAvailable && (ticksLoading || yearNotesLoading) ? (
             <p className="loading-message">Loading year history…</p>
-          ) : dataLoadFailed || yearNotesError ? (
+          ) : !historySnapshotAvailable ? (
             <p className="error-message" role="alert">
               {yearNotesError || error}
             </p>
@@ -1276,6 +1497,9 @@ export default function App() {
                 );
               })}
             </div>
+          )}
+          {yearNotesError && (
+            <p className="error-message" role="alert">{yearNotesError}</p>
           )}
         </section>
         </div>

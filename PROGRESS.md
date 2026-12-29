@@ -39,6 +39,10 @@
 9. Data export
    - Export button downloads all ticks, exam weeks, and month notes as one JSON file
    - Fetches every 1,000-row page from each table before creating the download
+10. Cached startup and background sync
+   - User-scoped localStorage cache restores ticks, exam weeks, and loaded notes immediately
+   - Independent Supabase loads refresh cached values in parallel; tick and exam edits stay disabled until fresh history arrives
+   - A small syncing status is shown during refresh, and sign-out clears that user's cache
 ## Next
 (none)
 ## Design concepts
