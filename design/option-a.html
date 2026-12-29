@@ -1,0 +1,210 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Option A - The calendar leads</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --ground: #121314;
+      --surface: #1b1c1e;
+      --raised: #232426;
+      --ink: #eceae4;
+      --quiet: #8e8b84;
+      --line: #303133;
+      --orange: #f05a28;
+      --orange-soft: #542719;
+      font-family: "IBM Plex Sans", "Segoe UI", sans-serif;
+      font-variant-numeric: tabular-nums;
+      background: var(--ground);
+      color: var(--ink);
+    }
+
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; scroll-padding-top: 24px; }
+    body { margin: 0; min-width: 320px; background: var(--ground); }
+    a { color: inherit; }
+    a:focus-visible { outline: 2px solid var(--orange); outline-offset: 4px; }
+
+    .frame { width: min(1320px, 100%); margin: 0 auto; padding: 28px 34px 48px; }
+    .topbar { display: flex; align-items: center; justify-content: space-between; padding-bottom: 26px; border-bottom: 1px solid var(--line); }
+    .brand { display: flex; align-items: center; gap: 12px; font-size: 15px; font-weight: 650; letter-spacing: .01em; }
+    .brand-mark { width: 23px; height: 23px; border: 2px solid var(--orange); border-radius: 50%; position: relative; }
+    .brand-mark::after { content: ""; position: absolute; width: 5px; height: 5px; background: var(--orange); border-radius: 50%; right: 2px; top: 2px; }
+    .top-meta { color: var(--quiet); font-size: 13px; }
+    .desktop-periods { display: flex; gap: 8px; }
+    .desktop-periods a, .phone-tabs a { text-decoration: none; }
+    .desktop-periods a { color: var(--quiet); padding: 9px 13px; border-radius: 7px; }
+    .desktop-periods a:first-child { color: var(--ink); background: var(--raised); }
+
+    .columns { display: grid; grid-template-columns: minmax(330px, .82fr) minmax(520px, 1.18fr); gap: 22px; padding-top: 26px; align-items: start; }
+    .today, .period { background: var(--surface); border: 1px solid #252628; border-radius: 13px; }
+    .today { padding: 28px; }
+    .periods { display: grid; gap: 18px; }
+    .period { padding: 25px; }
+    .section-heading { display: flex; justify-content: space-between; align-items: center; gap: 16px; }
+    h1, h2, h3, p { margin-top: 0; }
+    h1 { margin-bottom: 5px; font-size: 24px; letter-spacing: -.035em; }
+    h2 { margin-bottom: 5px; font-size: 21px; letter-spacing: -.03em; }
+    h3 { margin-bottom: 0; font-size: 15px; font-weight: 600; }
+    .subtle { color: var(--quiet); font-size: 13px; }
+    .month-switch { display: flex; align-items: center; gap: 12px; color: var(--quiet); font-size: 13px; }
+    .month-switch b { color: var(--ink); font-size: 15px; font-weight: 550; }
+
+    .scoreline { display: flex; align-items: end; gap: 13px; margin: 32px 0 17px; }
+    .score { color: var(--orange); font-size: clamp(76px, 9vw, 112px); font-weight: 600; line-height: .8; letter-spacing: -.085em; }
+    .score-unit { padding-bottom: 4px; color: var(--quiet); font-size: 18px; }
+    .score-side { margin-left: auto; padding-bottom: 5px; text-align: right; }
+    .score-side strong { display: block; font-size: 13px; font-weight: 550; }
+    .score-side span { color: var(--quiet); font-size: 12px; }
+    .score-track { height: 5px; margin-bottom: 26px; background: #37383a; border-radius: 5px; overflow: hidden; }
+    .score-track span { display: block; width: 12%; height: 100%; background: var(--orange); }
+
+    .task-list { display: grid; }
+    .task { min-height: 62px; display: grid; grid-template-columns: 22px minmax(0, 1fr) auto; gap: 12px; align-items: center; border-top: 1px solid var(--line); }
+    .check { width: 20px; height: 20px; display: grid; place-items: center; border: 1px solid #55565a; border-radius: 50%; color: var(--ground); font-size: 12px; }
+    .task.done .check { background: var(--orange); border-color: var(--orange); }
+    .task-name { display: block; font-size: 14px; }
+    .task-count { display: block; margin-top: 3px; color: var(--quiet); font-size: 12px; }
+    .task-weight { color: var(--quiet); font-size: 12px; }
+    .today-foot { display: flex; justify-content: space-between; gap: 10px; padding-top: 17px; margin-top: 6px; border-top: 1px solid var(--line); color: var(--quiet); font-size: 12px; }
+    .today-foot strong { color: var(--ink); font-weight: 500; }
+
+    .weekdays, .calendar { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 5px; }
+    .weekdays { margin: 24px 0 8px; color: var(--quiet); text-align: center; font-size: 11px; }
+    .day { min-height: 47px; display: grid; place-items: center; position: relative; border-radius: 6px; color: #b6b3ad; font-size: 12px; }
+    .day.muted { color: #5e5c57; }
+    .day.hit { background: var(--orange-soft); color: var(--ink); }
+    .day.focus { background: var(--orange); color: #17110e; font-weight: 700; }
+    .day.rest { border: 1px dashed #505154; }
+    .day.exam::after { content: ""; position: absolute; bottom: 5px; width: 3px; height: 3px; border-radius: 50%; background: var(--orange); }
+    .week-list { display: grid; margin-top: 21px; border-top: 1px solid var(--line); }
+    .week-row { display: grid; grid-template-columns: minmax(95px, 1fr) 70px 95px; gap: 12px; align-items: center; min-height: 54px; border-bottom: 1px solid var(--line); }
+    .week-label { font-size: 12px; }
+    .week-label small { display: block; margin-top: 4px; color: var(--quiet); font-size: 11px; }
+    .week-score { text-align: right; font-size: 13px; font-weight: 600; }
+    .grade { justify-self: end; color: var(--quiet); font-size: 11px; }
+    .grade.best, .grade.worst { color: var(--orange); }
+    .week-row.current .week-label, .week-row.current .week-score { color: var(--quiet); }
+    .exam-note { color: var(--orange); }
+    .month-note { padding: 14px 0 0; color: var(--quiet); font-size: 12px; line-height: 1.55; }
+    .month-note strong { color: var(--ink); font-weight: 500; }
+    .year-summary { display: flex; align-items: baseline; justify-content: space-between; margin: 20px 0 16px; }
+    .year-score { color: var(--orange); font-size: 42px; letter-spacing: -.06em; }
+    .year-score small { color: var(--quiet); font-size: 13px; letter-spacing: 0; }
+    .year-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+    .year-cell { min-height: 65px; padding: 10px; background: var(--raised); border-radius: 7px; }
+    .year-cell span { display: block; color: var(--quiet); font-size: 11px; }
+    .year-cell strong { display: block; margin-top: 7px; font-size: 14px; font-weight: 550; }
+    .year-cell.empty { border: 1px dashed #4a4b4d; background: transparent; }
+    .year-cell.empty strong { color: var(--quiet); }
+    .empty-note { margin: 14px 0 0; color: var(--quiet); font-size: 12px; line-height: 1.5; }
+    .empty-note strong { color: var(--ink); font-weight: 500; }
+    .phone-tabs { display: none; }
+
+    @media (max-width: 760px) {
+      .frame { padding: 18px 16px 98px; }
+      .topbar { padding-bottom: 16px; }
+      .top-meta, .desktop-periods { display: none; }
+      .columns { display: flex; flex-direction: column; gap: 13px; padding-top: 14px; }
+      .today, .period { width: 100%; padding: 20px; border-radius: 11px; }
+      .periods { gap: 13px; }
+      .scoreline { margin: 27px 0 15px; }
+      .score { font-size: 86px; }
+      .score-side { font-size: 12px; }
+      .week-row { grid-template-columns: minmax(90px, 1fr) 53px 77px; gap: 7px; }
+      .day { min-height: 38px; font-size: 11px; }
+      .year-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+      .phone-tabs { position: fixed; z-index: 2; right: 0; bottom: 0; left: 0; display: grid; grid-template-columns: repeat(3, 1fr); padding: 9px 12px max(9px, env(safe-area-inset-bottom)); background: #191a1c; border-top: 1px solid var(--line); }
+      .phone-tabs a { min-height: 44px; display: grid; place-items: center; color: var(--quiet); font-size: 12px; }
+      .phone-tabs a:first-child { color: var(--orange); }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      html { scroll-behavior: auto; }
+    }
+  </style>
+</head>
+<body>
+  <main class="frame">
+    <header class="topbar">
+      <div class="brand"><span class="brand-mark" aria-hidden="true"></span><span>steady</span></div>
+      <span class="top-meta">Tuesday, December 29</span>
+      <nav class="desktop-periods" aria-label="Views">
+        <a href="#today">Today</a><a href="#month">Month</a><a href="#year">Year</a>
+      </nav>
+    </header>
+
+    <div class="columns">
+      <section class="today" id="today" aria-labelledby="today-title">
+        <div class="section-heading">
+          <div><h1 id="today-title">Tuesday, Dec 29</h1><p class="subtle">A small start still counts.</p></div>
+          <span class="subtle">Today</span>
+        </div>
+        <div class="scoreline">
+          <strong class="score">12</strong><span class="score-unit">this week</span>
+          <div class="score-side"><strong>In progress</strong><span>week of Dec 28</span></div>
+        </div>
+        <div class="score-track" aria-label="12 percent of weekly score"><span></span></div>
+        <div class="task-list" aria-label="Today's habits">
+          <div class="task done"><span class="check" aria-label="Done">&#10003;</span><div><span class="task-name">DSA practice</span><span class="task-count">1 of 6 days</span></div><span class="task-weight">35% &nbsp; 1/6</span></div>
+          <div class="task"><span class="check" aria-label="Not done"></span><div><span class="task-name">Project work</span><span class="task-count">0 of 5 days</span></div><span class="task-weight">25% &nbsp; 0/5</span></div>
+          <div class="task done"><span class="check" aria-label="Done">&#10003;</span><div><span class="task-name">Gym</span><span class="task-count">1 of 4 days</span></div><span class="task-weight">15% &nbsp; 1/4</span></div>
+          <div class="task done"><span class="check" aria-label="Done">&#10003;</span><div><span class="task-name">Eat well</span><span class="task-count">1 of 5 days</span></div><span class="task-weight">10% &nbsp; 1/5</span></div>
+          <div class="task"><span class="check" aria-label="Not done"></span><div><span class="task-name">Systems reading</span><span class="task-count">0 of 4 days</span></div><span class="task-weight">10% &nbsp; 0/4</span></div>
+          <div class="task"><span class="check" aria-label="Not done"></span><div><span class="task-name">General reading</span><span class="task-count">0 of 3 days</span></div><span class="task-weight">5% &nbsp; 0/3</span></div>
+        </div>
+        <div class="today-foot"><span>Sunday</span><strong>Rest day</strong></div>
+      </section>
+
+      <div class="periods">
+        <section class="period" id="month" aria-labelledby="month-title">
+          <div class="section-heading">
+            <div><h2 id="month-title">December 2026</h2><p class="subtle">Month score &nbsp; <strong style="color:var(--ink);font-weight:550">61</strong> &nbsp; Good</p></div>
+            <div class="month-switch" aria-label="Month navigation"><span>&lsaquo;</span><b>Dec</b><span>&rsaquo;</span></div>
+          </div>
+          <div class="weekdays" aria-hidden="true"><span>M</span><span>T</span><span>W</span><span>T</span><span>F</span><span>S</span><span>S</span></div>
+          <div class="calendar" aria-label="December calendar with activity">
+            <span class="day muted">30</span><span class="day">1</span><span class="day">2</span><span class="day hit">3</span><span class="day hit">4</span><span class="day hit">5</span><span class="day rest">6</span>
+            <span class="day">7</span><span class="day hit">8</span><span class="day">9</span><span class="day">10</span><span class="day hit">11</span><span class="day">12</span><span class="day rest">13</span>
+            <span class="day hit exam">14</span><span class="day hit exam">15</span><span class="day hit exam">16</span><span class="day exam">17</span><span class="day exam">18</span><span class="day exam">19</span><span class="day rest">20</span>
+            <span class="day hit">21</span><span class="day hit">22</span><span class="day hit">23</span><span class="day">24</span><span class="day hit">25</span><span class="day hit">26</span><span class="day rest">27</span>
+            <span class="day hit">28</span><span class="day focus">29</span><span class="day">30</span><span class="day">31</span><span class="day muted">1</span><span class="day muted">2</span><span class="day muted rest">3</span>
+          </div>
+          <div class="week-list" aria-label="December weeks">
+            <div class="week-row"><span class="week-label">Dec 7-12<small>Bad week</small></span><strong class="week-score">10</strong><span class="grade worst">Worst &middot; Reset</span></div>
+            <div class="week-row"><span class="week-label">Dec 14-19<small class="exam-note">Exam week</small></span><strong class="week-score">100</strong><span class="grade best">Best &middot; Great</span></div>
+            <div class="week-row"><span class="week-label">Dec 21-26<small>Steady week</small></span><strong class="week-score">72</strong><span class="grade">Good</span></div>
+            <div class="week-row current"><span class="week-label">Dec 28-Jan 2<small>Still underway</small></span><strong class="week-score">&mdash;</strong><span class="grade">In progress</span></div>
+          </div>
+          <p class="month-note"><strong>Month note</strong> &nbsp; Exam prep took over the middle of the month; keep the next week simple.</p>
+        </section>
+
+        <section class="period" id="year" aria-labelledby="year-title">
+          <div class="section-heading"><div><h2 id="year-title">2026 at a glance</h2><p class="subtle">Months with a finished week</p></div><span class="subtle">Year</span></div>
+          <div class="year-summary"><strong class="year-score">68 <small>year average</small></strong><span class="subtle">11 scored months</span></div>
+          <div class="year-grid" aria-label="Monthly scores for 2026">
+            <div class="year-cell"><span>Jan</span><strong>65 &middot; Good</strong></div>
+            <div class="year-cell empty"><span>Feb</span><strong>&mdash;</strong></div>
+            <div class="year-cell"><span>Mar</span><strong>70 &middot; Good</strong></div>
+            <div class="year-cell"><span>Apr</span><strong>64 &middot; Good</strong></div>
+            <div class="year-cell"><span>May</span><strong>73 &middot; Good</strong></div>
+            <div class="year-cell"><span>Jun</span><strong>67 &middot; Good</strong></div>
+            <div class="year-cell"><span>Jul</span><strong>69 &middot; Good</strong></div>
+            <div class="year-cell"><span>Aug</span><strong>72 &middot; Good</strong></div>
+            <div class="year-cell"><span>Sep</span><strong>61 &middot; Good</strong></div>
+            <div class="year-cell"><span>Oct</span><strong>75 &middot; Good</strong></div>
+            <div class="year-cell"><span>Nov</span><strong>68 &middot; Good</strong></div>
+            <div class="year-cell"><span>Dec</span><strong>61 &middot; Good</strong></div>
+          </div>
+          <p class="empty-note"><strong>February &mdash; no finished weeks.</strong> It has no score yet and is left out of the year average.</p>
+        </section>
+      </div>
+    </div>
+  </main>
+  <nav class="phone-tabs" aria-label="Views">
+    <a href="#today">Today</a><a href="#month">Month</a><a href="#year">Year</a>
+  </nav>
+</body>
+</html>

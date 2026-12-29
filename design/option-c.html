@@ -1,0 +1,590 @@
+<!doctype html>
+<html lang="en" data-phone-view="today" data-period="month">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Option C - A quieter calendar</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=Unbounded:wght@400;500;600&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      color-scheme: dark;
+      --ground: #121314;
+      --ink: #eceae4;
+      --muted: #8e8b84;
+      --line: #343537;
+      --orange: #f05a28;
+      --orange-low: #71341f;
+      --orange-mid: #ad3e1f;
+      --score-font: "Unbounded", "Arial Black", sans-serif;
+      --text-font: "IBM Plex Sans", "Segoe UI", sans-serif;
+      font-family: var(--text-font);
+      font-variant-numeric: tabular-nums;
+      color: var(--ink);
+      background: var(--ground);
+    }
+
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body { min-width: 320px; margin: 0; background: var(--ground); }
+    button, input { font: inherit; }
+    button { color: inherit; }
+    button:focus-visible, input:focus-visible + .checkmark {
+      outline: 2px solid var(--orange);
+      outline-offset: 4px;
+    }
+
+    .page { width: min(1380px, 100%); margin: 0 auto; padding: 18px 28px 30px; }
+    .masthead { display: flex; align-items: center; justify-content: space-between; min-height: 40px; padding-bottom: 14px; border-bottom: 1px solid var(--line); }
+    .brand { display: flex; align-items: center; gap: 11px; color: inherit; font-size: 15px; font-weight: 600; letter-spacing: -.02em; text-decoration: none; }
+    .mark { position: relative; width: 23px; height: 23px; border: 2px solid var(--orange); border-radius: 50%; }
+    .mark::after { position: absolute; top: 2px; right: 2px; width: 5px; height: 5px; border-radius: 50%; background: var(--orange); content: ""; }
+    .date-label { color: var(--muted); font-size: 13px; }
+    .desktop-period-tabs { display: flex; align-items: center; gap: 22px; }
+    .period-tab { padding: 7px 0; border: 0; border-bottom: 1px solid transparent; background: none; color: var(--muted); font-size: 13px; cursor: pointer; }
+    .period-tab[aria-pressed="true"] { border-color: var(--orange); color: var(--ink); }
+
+    .layout { display: grid; grid-template-columns: minmax(330px, .92fr) minmax(420px, 1.08fr); gap: 34px; padding-top: 20px; }
+    .today { padding-right: 28px; border-right: 1px solid var(--line); }
+    .period-panel { padding-left: 1px; }
+    h1, h2, h3, p { margin-top: 0; }
+    h1 { margin-bottom: 7px; font-size: 25px; font-weight: 500; letter-spacing: -.04em; }
+    h2 { margin-bottom: 0; font-size: 24px; font-weight: 500; letter-spacing: -.045em; }
+    h3 { margin-bottom: 0; font-size: 14px; font-weight: 500; }
+    .lede { margin-bottom: 0; color: var(--muted); font-size: 14px; }
+    .section-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+    .weekday-note { color: var(--muted); font-size: 12px; }
+    .today-controls, .day-switch { display: flex; align-items: center; }
+    .today-controls { gap: 14px; }
+    .day-switch { gap: 11px; }
+    .day-switch button, .exam-toggle { padding: 6px 0; border: 0; border-bottom: 1px solid transparent; background: none; color: var(--muted); font-size: 12px; cursor: pointer; white-space: nowrap; }
+    .day-switch button[aria-pressed="true"] { border-color: var(--orange); color: var(--ink); }
+    .exam-toggle { display: flex; align-items: center; gap: 7px; }
+    .exam-toggle[aria-pressed="true"] { color: var(--ink); }
+    .switch-track { width: 25px; height: 14px; display: inline-flex; align-items: center; padding: 2px; border: 1px solid #67686a; border-radius: 20px; transition: background-color 200ms ease, border-color 200ms ease; }
+    .switch-track i { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); transition: transform 200ms ease, background-color 200ms ease; }
+    .exam-toggle[aria-pressed="true"] .switch-track { border-color: var(--orange); background: var(--orange); }
+    .exam-toggle[aria-pressed="true"] .switch-track i { transform: translateX(10px); background: var(--ground); }
+
+    .score-row { display: flex; align-items: center; gap: 18px; margin: 18px 0 10px; }
+    .score-number { flex: 0 0 auto; color: var(--ink); font-family: var(--score-font); font-size: 120px; font-weight: 400; line-height: .96; letter-spacing: -.025em; font-variant-numeric: lining-nums tabular-nums; }
+    .score-copy { max-width: 118px; color: var(--muted); font-size: 13px; line-height: 1.4; }
+    .score-copy strong { display: block; color: var(--ink); font-weight: 500; }
+    .score-copy span { display: block; }
+    .score-number.rolling { animation: score-roll 220ms ease-out; }
+    .segments { display: grid; grid-template-columns: repeat(20, minmax(0, 1fr)); gap: 5px; width: 100%; margin-top: 4px; }
+    .segment { height: 10px; overflow: hidden; border-radius: 4px; background: #292a2c; }
+    .segment i { display: block; width: 100%; height: 100%; transform: scaleX(0); transform-origin: left center; border-radius: inherit; background: var(--orange); transition: transform 230ms cubic-bezier(.2,.8,.2,1); transition-delay: calc(var(--i) * 11ms); }
+    .score-caption { display: flex; justify-content: space-between; gap: 12px; margin-top: 7px; color: var(--muted); font-size: 12px; }
+    .score-caption strong { color: var(--ink); font-weight: 500; }
+
+    .task-list { margin-top: 20px; border-top: 1px solid var(--line); }
+    .task-row { position: relative; min-height: 56px; display: grid; grid-template-columns: 24px minmax(0, 1fr) auto; align-items: center; gap: 13px; border-bottom: 1px solid var(--line); cursor: pointer; transition: opacity 200ms ease; }
+    .task-row.paused { opacity: .42; cursor: not-allowed; }
+    .task-check { position: absolute; width: 1px; height: 1px; opacity: 0; }
+    .checkmark { width: 22px; height: 22px; display: grid; place-items: center; border: 1px solid #66666a; border-radius: 50%; transition: background-color 200ms ease, border-color 200ms ease; }
+    .checkmark svg { width: 13px; height: 13px; overflow: visible; }
+    .checkmark path { fill: none; stroke: var(--ground); stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 20; stroke-dashoffset: 20; transition: stroke-dashoffset 220ms ease; }
+    .task-check:checked + .checkmark { border-color: var(--orange); background: var(--orange); }
+    .task-check:checked + .checkmark path { stroke-dashoffset: 0; }
+    .task-copy { min-width: 0; }
+    .task-name { display: block; font-size: 14px; }
+    .task-count { display: block; margin-top: 3px; color: var(--muted); font-size: 12px; }
+    .task-meta { display: flex; gap: 8px; color: var(--muted); font-size: 12px; white-space: nowrap; }
+    .task-meta b { color: var(--ink); font-weight: 500; }
+    .task-row.paused .task-meta { visibility: hidden; }
+    .rest-row { display: flex; justify-content: space-between; margin-top: 19px; color: var(--muted); font-size: 12px; }
+    .rest-row strong { color: var(--ink); font-weight: 500; }
+
+    .month-meta { color: var(--muted); font-size: 13px; }
+    .month-meta strong { padding-left: 8px; color: var(--ink); font-weight: 500; }
+    .calendar { margin-top: 20px; }
+    .weekdays, .days { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; }
+    .weekdays { margin-bottom: 8px; color: var(--muted); text-align: center; font-size: 11px; }
+    .days { column-gap: 0; row-gap: 6px; }
+    .day { min-width: 0; height: 43px; display: grid; place-items: center; position: relative; color: #b8b5ae; font-size: 13px; opacity: 0; animation: day-in 230ms ease-out forwards; animation-delay: calc(var(--i) * 7ms); }
+    .day.outside { color: #62605b; }
+    .day.rest { color: #686660; }
+    .day.active { z-index: 1; }
+    .day.active-low { background: var(--orange-low); color: var(--ink); }
+    .day.active-mid { background: var(--orange-mid); color: var(--ink); }
+    .day.active-high { background: var(--orange); color: var(--ground); }
+    .day.start { border-radius: 999px 0 0 999px; }
+    .day.end { border-radius: 0 999px 999px 0; }
+    .day.solo { border-radius: 999px; }
+    .day.today { isolation: isolate; color: var(--ground); font-weight: 700; }
+    .day.today::after { position: absolute; top: 50%; left: 50%; z-index: -1; width: 34px; height: 34px; transform: translate(-50%, -50%); border-radius: 50%; background: var(--ink); content: ""; }
+    .activity-legend { display: flex; flex-wrap: wrap; gap: 8px 18px; margin-top: 12px; color: var(--muted); font-size: 11px; }
+    .activity-legend span { display: inline-flex; align-items: center; gap: 6px; }
+    .activity-legend i { width: 9px; height: 9px; display: inline-block; border-radius: 50%; }
+    .activity-legend .low { background: var(--orange-low); }
+    .activity-legend .mid { background: var(--orange-mid); }
+    .activity-legend .high { background: var(--orange); }
+    .week-list { margin-top: 21px; border-top: 1px solid var(--line); }
+    .week-row { min-height: 58px; display: grid; grid-template-columns: minmax(130px, 1fr) 65px 110px; gap: 12px; align-items: center; border-bottom: 1px solid var(--line); }
+    .week-date { font-size: 13px; }
+    .week-date small { display: block; margin-top: 4px; color: var(--muted); font-size: 11px; }
+    .week-score { text-align: right; font-family: var(--score-font); font-size: 17px; font-weight: 400; }
+    .week-grade { color: var(--muted); text-align: right; font-size: 11px; }
+    .week-grade.emphasis { color: var(--orange); }
+    .week-row.current .week-score, .week-row.current .week-grade { color: var(--muted); }
+    .month-note { margin: 18px 0 0; color: var(--muted); font-size: 12px; line-height: 1.55; }
+    .month-note strong { color: var(--ink); font-weight: 500; }
+    .year-heading { display: flex; align-items: end; justify-content: space-between; gap: 16px; margin-bottom: 19px; }
+    .year-average { color: var(--orange); font-family: var(--score-font); font-size: 43px; }
+    .year-average small { color: var(--muted); font-family: var(--text-font); font-size: 12px; }
+    .year-list { border-top: 1px solid var(--line); }
+    .year-row { min-height: 48px; display: grid; grid-template-columns: 42px minmax(65px, 1fr) 35px minmax(120px, 1.05fr); gap: 12px; align-items: center; border-bottom: 1px solid var(--line); }
+    .year-month, .year-note { color: var(--muted); font-size: 11px; }
+    .year-value { text-align: right; font-size: 12px; }
+    .year-bar { height: 4px; overflow: hidden; border-radius: 4px; background: #303133; }
+    .year-bar i { display: block; height: 100%; border-radius: inherit; background: var(--orange); }
+    .year-row.empty .year-value, .year-row.empty .year-note { color: var(--muted); }
+    .empty-note { margin: 17px 0 0; color: var(--muted); font-size: 12px; line-height: 1.5; }
+    .empty-note strong { color: var(--ink); font-weight: 500; }
+    .phone-tabs { display: none; }
+    .exam-dialog { width: min(390px, calc(100vw - 32px)); padding: 24px; border: 1px solid var(--line); background: #191a1c; color: var(--ink); }
+    .exam-dialog::backdrop { background: rgb(0 0 0 / 72%); }
+    .exam-dialog h2 { margin-bottom: 9px; font-size: 20px; }
+    .exam-dialog p { margin-bottom: 19px; color: var(--muted); font-size: 13px; line-height: 1.5; }
+    .dialog-actions { display: flex; justify-content: flex-end; gap: 18px; }
+    .dialog-actions button { padding: 8px 0; border: 0; border-bottom: 1px solid transparent; background: none; font-size: 13px; cursor: pointer; }
+    .dialog-actions #confirm-exam { border-color: var(--orange); color: var(--orange); }
+
+    @keyframes score-roll {
+      0% { opacity: .35; transform: translateY(8px) rotate(2deg); }
+      100% { opacity: 1; transform: translateY(0) rotate(0); }
+    }
+    @keyframes day-in {
+      from { opacity: 0; transform: translateY(3px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+    @media (max-width: 899px) {
+      .page { padding: 18px 18px 94px; }
+      .masthead { min-height: 40px; padding-bottom: 15px; }
+      .date-label, .desktop-period-tabs { display: none; }
+      .layout { display: block; padding-top: 21px; }
+      .view { display: none; }
+      html[data-phone-view="today"] #today,
+      html[data-phone-view="month"] #month,
+      html[data-phone-view="year"] #year { display: block; }
+      .today { padding: 0; border-right: 0; }
+      .period-panel { padding: 0; }
+      .section-heading { align-items: flex-start; flex-direction: column; gap: 11px; }
+      .today-controls { width: 100%; justify-content: space-between; }
+      h1 { font-size: 22px; }
+      h2 { font-size: 22px; }
+      .score-row { gap: 11px; margin: 24px 0 14px; }
+      .score-number { font-size: clamp(120px, 31vw, 150px); }
+      .score-copy { font-size: 12px; }
+      .segments { gap: 4px; }
+      .segment { height: 10px; }
+      .task-list { margin-top: 28px; }
+      .task-row { min-height: 60px; grid-template-columns: 25px minmax(0, 1fr) auto; gap: 10px; }
+      .calendar { margin-top: 22px; }
+      .day { height: 42px; font-size: 12px; }
+      .week-row { grid-template-columns: minmax(112px, 1fr) 46px 92px; gap: 7px; }
+      .year-row { grid-template-columns: 35px minmax(35px, 1fr) 28px minmax(94px, 1fr); gap: 8px; }
+      .phone-tabs { position: fixed; right: 0; bottom: 0; left: 0; z-index: 3; display: grid; grid-template-columns: repeat(3, 1fr); padding: 8px 14px max(8px, env(safe-area-inset-bottom)); border-top: 1px solid var(--line); background: #171819; }
+      .phone-tabs button { min-height: 45px; border: 0; background: transparent; color: var(--muted); font-size: 12px; cursor: pointer; }
+      .phone-tabs button[aria-pressed="true"] { color: var(--orange); }
+    }
+
+    @media (min-width: 900px) {
+      html[data-period="month"] #year { display: none; }
+      html[data-period="year"] #month { display: none; }
+    }
+
+    @media (min-width: 900px) and (max-height: 700px) {
+      .page { padding: 12px 28px 14px; }
+      .masthead { min-height: 35px; padding-bottom: 10px; }
+      .layout { gap: 28px; padding-top: 11px; }
+      .today { padding-right: 23px; }
+      h1 { margin-bottom: 3px; font-size: 22px; }
+      .lede { font-size: 12px; }
+      .today-controls { gap: 10px; }
+      .day-switch { gap: 8px; }
+      .day-switch button, .exam-toggle { font-size: 11px; }
+      .score-row { gap: 14px; margin: 9px 0 6px; }
+      .score-number { font-size: 120px; line-height: .9; }
+      .score-copy { font-size: 12px; line-height: 1.25; }
+      .segments { gap: 4px; margin-top: 2px; }
+      .segment { height: 8px; }
+      .score-caption { margin-top: 4px; font-size: 11px; }
+      .task-list { margin-top: 12px; }
+      .task-row { min-height: 47px; gap: 10px; }
+      .task-name { font-size: 13px; }
+      .task-count { margin-top: 1px; font-size: 11px; }
+      .task-meta { font-size: 11px; }
+      .rest-row { margin-top: 8px; font-size: 11px; }
+    }
+
+    @media (max-width: 390px) {
+      .page { padding-right: 14px; padding-left: 14px; }
+      .week-row { grid-template-columns: minmax(102px, 1fr) 40px 84px; gap: 5px; }
+      .week-grade { font-size: 10px; }
+      .year-row { grid-template-columns: 31px minmax(26px, 1fr) 27px minmax(78px, 1fr); gap: 6px; }
+      .year-note { font-size: 10px; }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after {
+        scroll-behavior: auto !important;
+        animation-duration: .01ms !important;
+        animation-delay: 0ms !important;
+        transition-duration: .01ms !important;
+        transition-delay: 0ms !important;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="page">
+    <header class="masthead">
+      <a class="brand" href="#today" aria-label="Steady home"><span class="mark" aria-hidden="true"></span><span>steady</span></a>
+      <span class="date-label">Tuesday, December 29, 2026</span>
+      <nav class="desktop-period-tabs" aria-label="Period">
+        <button class="period-tab" type="button" data-period="month" aria-pressed="true">Month</button>
+        <button class="period-tab" type="button" data-period="year" aria-pressed="false">Year</button>
+      </nav>
+    </header>
+
+    <main class="layout">
+      <section class="view today" id="today" aria-labelledby="today-title">
+        <div class="section-heading">
+          <div><h1 id="today-title">Tuesday, Dec 29</h1><p class="lede">A little done is still done.</p></div>
+          <div class="today-controls">
+            <div class="day-switch" role="group" aria-label="Choose a day to edit">
+              <button type="button" data-day-view="today" aria-pressed="true">Today</button>
+              <button type="button" data-day-view="previous" aria-pressed="false">Previous day</button>
+            </div>
+            <button class="exam-toggle" id="exam-toggle" type="button" aria-pressed="false">
+              <span class="switch-track" aria-hidden="true"><i></i></span><span id="exam-toggle-label">Exam week</span>
+            </button>
+          </div>
+        </div>
+        <div class="score-row">
+          <strong class="score-number" id="week-score">12</strong>
+          <span class="score-copy"><strong>Weekly score</strong><span>In progress<br>Dec 28-Jan 2</span></span>
+        </div>
+        <div class="segments" id="score-segments" role="progressbar" aria-label="This week's score" aria-valuemin="0" aria-valuemax="100" aria-valuenow="12">
+          <span class="segment" style="--i:0"><i></i></span><span class="segment" style="--i:1"><i></i></span><span class="segment" style="--i:2"><i></i></span><span class="segment" style="--i:3"><i></i></span><span class="segment" style="--i:4"><i></i></span>
+          <span class="segment" style="--i:5"><i></i></span><span class="segment" style="--i:6"><i></i></span><span class="segment" style="--i:7"><i></i></span><span class="segment" style="--i:8"><i></i></span><span class="segment" style="--i:9"><i></i></span>
+          <span class="segment" style="--i:10"><i></i></span><span class="segment" style="--i:11"><i></i></span><span class="segment" style="--i:12"><i></i></span><span class="segment" style="--i:13"><i></i></span><span class="segment" style="--i:14"><i></i></span>
+          <span class="segment" style="--i:15"><i></i></span><span class="segment" style="--i:16"><i></i></span><span class="segment" style="--i:17"><i></i></span><span class="segment" style="--i:18"><i></i></span><span class="segment" style="--i:19"><i></i></span>
+        </div>
+        <div class="score-caption"><span><strong id="score-caption-value">12</strong> points earned</span><span>out of 100</span></div>
+
+        <div class="task-list" aria-label="Today's habits">
+          <label class="task-row" data-task="dsa" data-name="DSA practice" data-weight="35" data-target="6" data-prior="0">
+            <input class="task-check" type="checkbox" checked aria-label="Mark DSA practice done today">
+            <span class="checkmark" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="m3 8 3.2 3.2L13 4.8"></path></svg></span>
+            <span class="task-copy"><span class="task-name">DSA practice</span><span class="task-count">1 of 6 days</span></span>
+            <span class="task-meta"><span class="task-weight">35%</span><b class="task-fraction">1/6</b></span>
+          </label>
+          <label class="task-row" data-task="project" data-name="Project work" data-weight="25" data-target="5" data-prior="0">
+            <input class="task-check" type="checkbox" aria-label="Mark project work done today">
+            <span class="checkmark" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="m3 8 3.2 3.2L13 4.8"></path></svg></span>
+            <span class="task-copy"><span class="task-name">Project work</span><span class="task-count">0 of 5 days</span></span>
+            <span class="task-meta"><span class="task-weight">25%</span><b class="task-fraction">0/5</b></span>
+          </label>
+          <label class="task-row" data-task="gym" data-name="Gym" data-weight="15" data-target="4" data-prior="0">
+            <input class="task-check" type="checkbox" checked aria-label="Mark gym done today">
+            <span class="checkmark" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="m3 8 3.2 3.2L13 4.8"></path></svg></span>
+            <span class="task-copy"><span class="task-name">Gym</span><span class="task-count">1 of 4 days</span></span>
+            <span class="task-meta"><span class="task-weight">15%</span><b class="task-fraction">1/4</b></span>
+          </label>
+          <label class="task-row" data-task="diet" data-name="Eat well" data-weight="10" data-target="5" data-prior="0">
+            <input class="task-check" type="checkbox" checked aria-label="Mark eat well done today">
+            <span class="checkmark" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="m3 8 3.2 3.2L13 4.8"></path></svg></span>
+            <span class="task-copy"><span class="task-name">Eat well</span><span class="task-count">1 of 5 days</span></span>
+            <span class="task-meta"><span class="task-weight">10%</span><b class="task-fraction">1/5</b></span>
+          </label>
+          <label class="task-row" data-task="system_reading" data-name="Systems reading" data-weight="10" data-target="4" data-prior="0">
+            <input class="task-check" type="checkbox" aria-label="Mark systems reading done today">
+            <span class="checkmark" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="m3 8 3.2 3.2L13 4.8"></path></svg></span>
+            <span class="task-copy"><span class="task-name">Systems reading</span><span class="task-count">0 of 4 days</span></span>
+            <span class="task-meta"><span class="task-weight">10%</span><b class="task-fraction">0/4</b></span>
+          </label>
+          <label class="task-row" data-task="general_reading" data-name="General reading" data-weight="5" data-target="3" data-prior="0">
+            <input class="task-check" type="checkbox" aria-label="Mark general reading done today">
+            <span class="checkmark" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="m3 8 3.2 3.2L13 4.8"></path></svg></span>
+            <span class="task-copy"><span class="task-name">General reading</span><span class="task-count">0 of 3 days</span></span>
+            <span class="task-meta"><span class="task-weight">5%</span><b class="task-fraction">0/3</b></span>
+          </label>
+        </div>
+        <div class="rest-row"><span>Sunday</span><strong>Rest day, never missed</strong></div>
+      </section>
+
+      <div class="period-column">
+        <section class="view period-panel" id="month" aria-labelledby="month-title">
+          <div class="section-heading">
+            <div><h2 id="month-title">December 2026</h2><p class="month-meta">Month score<strong>62 &middot; Good</strong></p></div>
+            <span class="weekday-note">Month</span>
+          </div>
+          <div class="calendar">
+            <div class="weekdays" aria-hidden="true"><span>M</span><span>T</span><span>W</span><span>T</span><span>F</span><span>S</span><span>S</span></div>
+            <div class="days" aria-label="December 2026 activity calendar">
+              <span class="day active active-low start" style="--i:0">30</span><span class="day active active-mid" style="--i:1">1</span><span class="day active active-high end" style="--i:2">2</span><span class="day" style="--i:3">3</span><span class="day" style="--i:4">4</span><span class="day" style="--i:5">5</span><span class="day rest" style="--i:6">6</span>
+              <span class="day" style="--i:7">7</span><span class="day active active-low solo" style="--i:8">8</span><span class="day" style="--i:9">9</span><span class="day" style="--i:10">10</span><span class="day active active-low solo" style="--i:11">11</span><span class="day" style="--i:12">12</span><span class="day rest" style="--i:13">13</span>
+              <span class="day active active-low start" style="--i:14">14</span><span class="day active active-low" style="--i:15">15</span><span class="day active active-low end" style="--i:16">16</span><span class="day" style="--i:17">17</span><span class="day" style="--i:18">18</span><span class="day" style="--i:19">19</span><span class="day rest" style="--i:20">20</span>
+              <span class="day active active-low start" style="--i:21">21</span><span class="day active active-mid" style="--i:22">22</span><span class="day active active-high end" style="--i:23">23</span><span class="day" style="--i:24">24</span><span class="day active active-mid start" style="--i:25">25</span><span class="day active active-low end" style="--i:26">26</span><span class="day rest" style="--i:27">27</span>
+              <span class="day active active-low start" style="--i:28">28</span><span class="day active active-mid today end" style="--i:29">29</span><span class="day" style="--i:30">30</span><span class="day" style="--i:31">31</span><span class="day outside" style="--i:32">1</span><span class="day outside" style="--i:33">2</span><span class="day outside rest" style="--i:34">3</span>
+            </div>
+          </div>
+          <div class="activity-legend" aria-label="Activity color levels">
+            <span><i class="low" aria-hidden="true"></i>1-2 tasks</span>
+            <span><i class="mid" aria-hidden="true"></i>3-4 tasks</span>
+            <span><i class="high" aria-hidden="true"></i>5-6 tasks</span>
+          </div>
+          <div class="week-list" aria-label="December weekly scores">
+            <div class="week-row"><span class="week-date">Nov 30-Dec 5<small>Assigned to December</small></span><strong class="week-score">64</strong><span class="week-grade">Good</span></div>
+            <div class="week-row"><span class="week-date">Dec 7-12<small>Bad week</small></span><strong class="week-score">10</strong><span class="week-grade emphasis">Worst &middot; Reset</span></div>
+            <div class="week-row"><span class="week-date">Dec 14-19<small>Exam week &middot; DSA only</small></span><strong class="week-score">100</strong><span class="week-grade emphasis">Best &middot; Great</span></div>
+            <div class="week-row"><span class="week-date">Dec 21-26<small>Steady week</small></span><strong class="week-score">72</strong><span class="week-grade">Good</span></div>
+            <div class="week-row current"><span class="week-date">Dec 28-Jan 2<small>Still underway</small></span><strong class="week-score">&mdash;</strong><span class="week-grade">In progress</span></div>
+          </div>
+          <p class="month-note"><strong>Month note</strong> &nbsp; Exam prep took over the middle of December. Keep the next week simple.</p>
+        </section>
+
+        <section class="view period-panel" id="year" aria-labelledby="year-title">
+          <div class="year-heading">
+            <div><h2 id="year-title">2026</h2><p class="lede">A year of small steps</p></div>
+            <strong class="year-average">68 <small>average</small></strong>
+          </div>
+          <div class="year-list" aria-label="2026 monthly scores and notes">
+            <div class="year-row"><span class="year-month">Jan</span><span class="year-note">Found a rhythm</span><span class="year-value">65</span><span class="year-bar"><i style="width:65%"></i></span></div>
+            <div class="year-row empty"><span class="year-month">Feb</span><span class="year-note">No finished weeks</span><span class="year-value">&mdash;</span><span class="year-bar"></span></div>
+            <div class="year-row"><span class="year-month">Mar</span><span class="year-note">Back to basics</span><span class="year-value">70</span><span class="year-bar"><i style="width:70%"></i></span></div>
+            <div class="year-row"><span class="year-month">Apr</span><span class="year-note">Kept a steady pace</span><span class="year-value">64</span><span class="year-bar"><i style="width:64%"></i></span></div>
+            <div class="year-row"><span class="year-month">May</span><span class="year-note">More project time</span><span class="year-value">73</span><span class="year-bar"><i style="width:73%"></i></span></div>
+            <div class="year-row"><span class="year-month">Jun</span><span class="year-note">Made room to reset</span><span class="year-value">67</span><span class="year-bar"><i style="width:67%"></i></span></div>
+            <div class="year-row"><span class="year-month">Jul</span><span class="year-note">A solid routine</span><span class="year-value">69</span><span class="year-bar"><i style="width:69%"></i></span></div>
+            <div class="year-row"><span class="year-month">Aug</span><span class="year-note">More consistent days</span><span class="year-value">72</span><span class="year-bar"><i style="width:72%"></i></span></div>
+            <div class="year-row"><span class="year-month">Sep</span><span class="year-note">A slower month</span><span class="year-value">61</span><span class="year-bar"><i style="width:61%"></i></span></div>
+            <div class="year-row"><span class="year-month">Oct</span><span class="year-note">Strong follow-through</span><span class="year-value">75</span><span class="year-bar"><i style="width:75%"></i></span></div>
+            <div class="year-row"><span class="year-month">Nov</span><span class="year-note">Settled into a groove</span><span class="year-value">68</span><span class="year-bar"><i style="width:68%"></i></span></div>
+            <div class="year-row"><span class="year-month">Dec</span><span class="year-note">Exam prep took over</span><span class="year-value">62</span><span class="year-bar"><i style="width:62%"></i></span></div>
+          </div>
+          <p class="empty-note"><strong>February has no score yet.</strong> Months without finished weeks are left out of the yearly average.</p>
+        </section>
+      </div>
+    </main>
+  </div>
+
+  <dialog class="exam-dialog" id="exam-dialog" aria-labelledby="exam-dialog-title" aria-describedby="exam-dialog-copy">
+    <h2 id="exam-dialog-title">Start an exam week?</h2>
+    <p id="exam-dialog-copy">Only DSA will count toward the score. The other five tasks will be paused.</p>
+    <div class="dialog-actions">
+      <button type="button" id="cancel-exam">Cancel</button>
+      <button type="button" id="confirm-exam">Confirm</button>
+    </div>
+  </dialog>
+
+  <nav class="phone-tabs" aria-label="Views">
+    <button type="button" data-phone-tab="today" aria-pressed="true">Today</button>
+    <button type="button" data-phone-tab="month" aria-pressed="false">Month</button>
+    <button type="button" data-phone-tab="year" aria-pressed="false">Year</button>
+  </nav>
+
+  <script>
+    (() => {
+      const root = document.documentElement;
+      const scoreElement = document.getElementById("week-score");
+      const scoreCaption = document.getElementById("score-caption-value");
+      const scoreBar = document.getElementById("score-segments");
+      const segments = Array.from(scoreBar.querySelectorAll(".segment i"));
+      const taskRows = Array.from(document.querySelectorAll(".task-row"));
+      const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
+      const examToggle = document.getElementById("exam-toggle");
+      const examToggleLabel = document.getElementById("exam-toggle-label");
+      const examDialog = document.getElementById("exam-dialog");
+      const examDialogTitle = document.getElementById("exam-dialog-title");
+      const examDialogCopy = document.getElementById("exam-dialog-copy");
+      const selectedDateTitle = document.getElementById("today-title");
+      const dayTicks = {
+        today: new Map(),
+        previous: new Map()
+      };
+      const dayNames = {
+        today: "Tuesday, Dec 29",
+        previous: "Monday, Dec 28"
+      };
+      let selectedDay = "today";
+      let examWeek = false;
+      let pendingExamState = null;
+      let scoreFrame = 0;
+
+      taskRows.forEach((row) => {
+        const task = row.dataset.task;
+        dayTicks.today.set(task, row.querySelector("input").checked);
+        dayTicks.previous.set(task, false);
+      });
+
+      function daysDone(row) {
+        const task = row.dataset.task;
+        return Number(row.dataset.prior)
+          + (dayTicks.today.get(task) ? 1 : 0)
+          + (dayTicks.previous.get(task) ? 1 : 0);
+      }
+
+      function scoreForWeek() {
+        if (examWeek) {
+          const dsa = taskRows.find((row) => row.dataset.task === "dsa");
+          return Math.round(Math.min(daysDone(dsa) / 3, 1) * 100);
+        }
+        const total = taskRows.reduce((score, row) => {
+          const target = Number(row.dataset.target);
+          return score + Number(row.dataset.weight) * Math.min(daysDone(row) / target, 1);
+        }, 0);
+        return Math.round(total);
+      }
+
+      function fillSegments(score) {
+        segments.forEach((segment, index) => {
+          const fill = Math.max(0, Math.min(1, (score - index * 5) / 5));
+          segment.style.transform = "scaleX(" + fill + ")";
+        });
+        scoreBar.setAttribute("aria-valuenow", String(score));
+      }
+
+      function animateScore(target) {
+        cancelAnimationFrame(scoreFrame);
+        const start = Number(scoreElement.textContent) || 0;
+        if (reduceMotion.matches) {
+          scoreElement.textContent = String(target);
+          scoreCaption.textContent = String(target);
+          fillSegments(target);
+          return;
+        }
+        const duration = 440;
+        let startedAt;
+        function tick(time) {
+          if (startedAt === undefined) startedAt = time;
+          const progress = Math.min((time - startedAt) / duration, 1);
+          const eased = 1 - Math.pow(1 - progress, 3);
+          const value = Math.round(start + (target - start) * eased);
+          scoreElement.textContent = String(value);
+          scoreCaption.textContent = String(value);
+          if (progress < 1) scoreFrame = requestAnimationFrame(tick);
+        }
+        requestAnimationFrame(tick);
+        fillSegments(target);
+      }
+
+      function updateTaskCount(row) {
+        const checkbox = row.querySelector("input");
+        const task = row.dataset.task;
+        const paused = examWeek && task !== "dsa";
+        const days = daysDone(row);
+        const target = Number(row.dataset.target);
+        const fraction = row.querySelector(".task-fraction");
+        const weight = row.querySelector(".task-weight");
+        const taskCount = row.querySelector(".task-count");
+
+        checkbox.checked = dayTicks[selectedDay].get(task);
+        checkbox.disabled = paused;
+        checkbox.setAttribute("aria-label", "Mark " + row.dataset.name + " done on " + dayNames[selectedDay]);
+        row.classList.toggle("paused", paused);
+
+        if (paused) {
+          taskCount.textContent = "Paused this week";
+          weight.textContent = "";
+          fraction.textContent = "";
+        } else if (examWeek) {
+          taskCount.textContent = Math.min(days, 3) + " of 3 days";
+          weight.textContent = "100%";
+          fraction.textContent = Math.min(days, 3) + "/3";
+        } else {
+          taskCount.textContent = days + " of " + target + " days";
+          weight.textContent = row.dataset.weight + "%";
+          fraction.textContent = days + "/" + target;
+        }
+      }
+
+      function renderTaskRows() {
+        taskRows.forEach(updateTaskCount);
+        document.querySelectorAll("[data-day-view]").forEach((button) => {
+          button.setAttribute("aria-pressed", String(button.dataset.dayView === selectedDay));
+        });
+        selectedDateTitle.textContent = dayNames[selectedDay];
+        document.querySelector(".score-copy strong").textContent = examWeek ? "Exam score" : "Weekly score";
+        examToggle.setAttribute("aria-pressed", String(examWeek));
+        examToggleLabel.textContent = examWeek ? "Exam week on" : "Exam week";
+      }
+
+      taskRows.forEach((row) => {
+        row.querySelector("input").addEventListener("change", () => {
+          dayTicks[selectedDay].set(row.dataset.task, row.querySelector("input").checked);
+          renderTaskRows();
+          scoreElement.classList.remove("rolling");
+          void scoreElement.offsetWidth;
+          scoreElement.classList.add("rolling");
+          animateScore(scoreForWeek());
+        });
+      });
+
+      document.querySelectorAll("[data-day-view]").forEach((button) => {
+        button.addEventListener("click", () => {
+          selectedDay = button.dataset.dayView;
+          renderTaskRows();
+        });
+      });
+
+      examToggle.addEventListener("click", () => {
+        pendingExamState = !examWeek;
+        examDialogTitle.textContent = pendingExamState ? "Start an exam week?" : "End this exam week?";
+        examDialogCopy.textContent = pendingExamState
+          ? "Only DSA will count toward the score. The other five tasks will be paused."
+          : "All six tasks will count toward the weekly score again.";
+        examDialog.showModal();
+      });
+
+      document.getElementById("cancel-exam").addEventListener("click", () => {
+        pendingExamState = null;
+        examDialog.close();
+      });
+
+      examDialog.addEventListener("cancel", () => {
+        pendingExamState = null;
+      });
+
+      document.getElementById("confirm-exam").addEventListener("click", () => {
+        if (pendingExamState === null) return;
+        examWeek = pendingExamState;
+        pendingExamState = null;
+        renderTaskRows();
+        animateScore(scoreForWeek());
+        examDialog.close();
+      });
+
+      renderTaskRows();
+      const initialScore = scoreForWeek();
+      scoreElement.textContent = "0";
+      scoreCaption.textContent = "0";
+      fillSegments(0);
+      animateScore(initialScore);
+
+      document.querySelectorAll(".desktop-period-tabs [data-period]").forEach((button) => {
+        button.addEventListener("click", () => {
+          root.dataset.period = button.dataset.period;
+          document.querySelectorAll(".desktop-period-tabs [data-period]").forEach((tab) => {
+            tab.setAttribute("aria-pressed", String(tab === button));
+          });
+        });
+      });
+
+      document.querySelectorAll("[data-phone-tab]").forEach((button) => {
+        button.addEventListener("click", () => {
+          root.dataset.phoneView = button.dataset.phoneTab;
+          document.querySelectorAll("[data-phone-tab]").forEach((tab) => {
+            tab.setAttribute("aria-pressed", String(tab === button));
+          });
+        });
+      });
+    })();
+  </script>
+</body>
+</html>

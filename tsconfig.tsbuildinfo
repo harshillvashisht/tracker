@@ -1,1 +1,1 @@
-{"root":["./src/score.test.ts","./src/score.ts"],"version":"5.9.3"}
+{"root":["./src/app.tsx","./src/main.tsx","./src/score.test.ts","./src/score.ts","./src/supabase.ts"],"version":"5.9.3"}

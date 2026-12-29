@@ -17,11 +17,18 @@
    - Previous working day editing, including Saturday from Monday
    - Confirmed exam-week toggle with paused non-DSA tasks
    - Sunday rest-day view with the finished week's score
+5. Deployment and cross-user verification
+   - Deployed to Vercel
+   - Verified laptop/phone sync
+   - Verified a second test user cannot read or change my rows
+6. Final design direction
+   - Selected Option C and recorded its visual tokens and behaviors in DESIGN.md
 ## Next
-1. Deploy to Vercel; check laptop and phone sync, and that a second test user sees none of my ticks
-2. Design: compare references, pick an option, update DESIGN.md
-3. Month and Year screens, including month notes
-4. Export and import, with a round-trip test
+1. Build Month and Year screens, including month notes
+2. Add export and import, with a round-trip test
+3. Verify the import/export score round-trip
+## Design concepts
+- Option C is the selected design; Options A and B were reviewed and not selected. See DESIGN.md and `design/option-c.html`.
 ## Decisions
 - Week is Monday to Saturday; Sunday is rest.
 ## Known problems
