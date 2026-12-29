@@ -30,10 +30,14 @@
    - Finished weeks show grades, best/worst markers, and exam tags; current week stays in progress
    - Month navigation and saved month notes use the existing Supabase table
    - Empty months show no score or grade
+8. Year screen
+   - 12 months show their existing score and grade alongside saved month notes
+   - Year score uses the existing scoring function and excludes unscored months
+   - Previous/next year navigation and month rows opening the Month view
+   - Responsive Today/Month/Year tabs and laptop Month/Year switching
 ## Next
-1. Build Year screen
-2. Add export and import, with a round-trip test
-3. Verify the import/export score round-trip
+1. Add export and import, with a round-trip test
+2. Verify the import/export score round-trip
 ## Design concepts
 - Option C is the selected design; Options A and B were reviewed and not selected. See DESIGN.md and `design/option-c.html`.
 ## Decisions

@@ -10,6 +10,7 @@ import {
   getWeekEnd,
   getWeekMonth,
   getWeekStart,
+  getYearScore,
   parseLocalDate,
   scoreWeek,
   TASKS,
@@ -86,13 +87,18 @@ export default function App() {
   const [scoreSegmentsFilled, setScoreSegmentsFilled] = useState(false);
   const [today] = useState(() => formatLocalDate(new Date()));
   const [selectedMonth, setSelectedMonth] = useState(() => today.slice(0, 7));
-  const [mobileView, setMobileView] = useState<"today" | "month">("today");
+  const [selectedYear, setSelectedYear] = useState(() => Number(today.slice(0, 4)));
+  const [rightView, setRightView] = useState<"month" | "year">("month");
+  const [mobileView, setMobileView] = useState<"today" | "month" | "year">("today");
   const [monthNote, setMonthNote] = useState("");
   const [savedMonthNote, setSavedMonthNote] = useState("");
   const [monthNoteLoading, setMonthNoteLoading] = useState(false);
   const [monthNoteReady, setMonthNoteReady] = useState(false);
   const [savingMonthNote, setSavingMonthNote] = useState(false);
   const [monthNoteError, setMonthNoteError] = useState("");
+  const [yearNotes, setYearNotes] = useState<Record<string, string>>({});
+  const [yearNotesLoading, setYearNotesLoading] = useState(false);
+  const [yearNotesError, setYearNotesError] = useState("");
   const [error, setError] = useState("");
   const examDialogRef = useRef<HTMLDialogElement>(null);
   const displayedScoreRef = useRef(0);
@@ -116,6 +122,7 @@ export default function App() {
   );
   const weekRange = formatWeekRange(selectedWeekStart);
   const monthResult = getMonthScore(ticks, examWeekStarts, selectedMonth, today);
+  const yearResult = getYearScore(ticks, examWeekStarts, selectedYear, today);
   const firstTickDay = getFirstTickDay(ticks);
   const currentWeekBelongsToMonth =
     !isSunday &&
@@ -328,6 +335,53 @@ export default function App() {
   }, [selectedMonth, session]);
 
   useEffect(() => {
+    const client = supabaseClient;
+    if (!client || !session) {
+      setYearNotes({});
+      setYearNotesLoading(false);
+      setYearNotesError("");
+      return;
+    }
+
+    let active = true;
+    setYearNotes({});
+    setYearNotesLoading(true);
+    setYearNotesError("");
+
+    void (async () => {
+      try {
+        const { data, error: notesLoadError } = await client
+          .from("month_notes")
+          .select("month, note")
+          .gte("month", `${selectedYear}-01-01`)
+          .lt("month", `${selectedYear + 1}-01-01`);
+        if (!active) return;
+        if (notesLoadError) {
+          setYearNotesError(`Could not load this year’s notes: ${notesLoadError.message}`);
+          return;
+        }
+        setYearNotes(
+          Object.fromEntries(
+            (data ?? []).map((row) => [row.month.slice(0, 7), row.note]),
+          ),
+        );
+      } catch (notesLoadError: unknown) {
+        if (active) {
+          setYearNotesError(
+            `Could not load this year’s notes: ${errorMessage(notesLoadError)}`,
+          );
+        }
+      } finally {
+        if (active) setYearNotesLoading(false);
+      }
+    })();
+
+    return () => {
+      active = false;
+    };
+  }, [selectedYear, session]);
+
+  useEffect(() => {
     const dialog = examDialogRef.current;
     if (!dialog) return;
 
@@ -523,6 +577,7 @@ export default function App() {
       } else {
         setMonthNote(note);
         setSavedMonthNote(note);
+        setYearNotes((notes) => ({ ...notes, [month]: note }));
       }
     } catch (noteSaveError: unknown) {
       setMonthNoteError(
@@ -629,7 +684,11 @@ export default function App() {
       : "Only DSA counts toward last week's score.";
 
   return (
-    <main className="app-shell" data-mobile-view={mobileView}>
+    <main
+      className="app-shell"
+      data-mobile-view={mobileView}
+      data-right-view={rightView}
+    >
       <header className="masthead">
         <a className="brand" href="/" aria-label="Steady home">
           <span className="brand-mark" aria-hidden="true" />
@@ -809,6 +868,23 @@ export default function App() {
         {error && <p className="error-message" role="alert">{error}</p>}
         </section>
 
+        <div className="history-panel">
+          <div className="history-view-switch" role="group" aria-label="History view">
+            <button
+              type="button"
+              aria-pressed={rightView === "month"}
+              onClick={() => setRightView("month")}
+            >
+              Month
+            </button>
+            <button
+              type="button"
+              aria-pressed={rightView === "year"}
+              onClick={() => setRightView("year")}
+            >
+              Year
+            </button>
+          </div>
         <section className="month-panel" aria-labelledby="month-title">
           <div className="section-heading month-heading">
             <div>
@@ -1004,6 +1080,72 @@ export default function App() {
             )}
           </div>
         </section>
+        <section className="year-panel" aria-labelledby="year-title">
+          <div className="section-heading month-heading">
+            <div>
+              <h2 id="year-title">{selectedYear}</h2>
+              <p className="month-meta">
+                Year score
+                <strong>
+                  {yearResult.score === null
+                    ? "--"
+                    : `${yearResult.score} · ${formatGrade(yearResult.grade)}`}
+                </strong>
+              </p>
+            </div>
+            <div className="month-navigation" role="group" aria-label="Year navigation">
+              <button
+                type="button"
+                aria-label="Previous year"
+                onClick={() => setSelectedYear((year) => year - 1)}
+              >
+                ‹
+              </button>
+              <button
+                type="button"
+                aria-label="Next year"
+                onClick={() => setSelectedYear((year) => year + 1)}
+              >
+                ›
+              </button>
+            </div>
+          </div>
+          {ticksLoading || yearNotesLoading ? (
+            <p className="loading-message">Loading year history…</p>
+          ) : dataLoadFailed || yearNotesError ? (
+            <p className="error-message" role="alert">
+              {yearNotesError || error}
+            </p>
+          ) : (
+            <div className="year-list" aria-label={`${selectedYear} monthly scores`}>
+              {yearResult.months.map((month) => {
+                const monthNoteText = yearNotes[month.month]?.trim();
+                return (
+                  <button
+                    className="year-row"
+                    key={month.month}
+                    type="button"
+                    onClick={() => {
+                      setSelectedMonth(month.month);
+                      setRightView("month");
+                      setMobileView("month");
+                    }}
+                  >
+                    <span className="year-month-copy">
+                      <strong>{formatMonthLabel(month.month).split(" ")[0]}</strong>
+                      <small>{monthNoteText || "No note yet"}</small>
+                    </span>
+                    <strong className="year-month-score">
+                      {month.score === null ? "--" : month.score}
+                    </strong>
+                    <span className="year-month-grade">{formatGrade(month.grade)}</span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </section>
+        </div>
       </div>
 
       <dialog
@@ -1053,9 +1195,22 @@ export default function App() {
         <button
           type="button"
           aria-pressed={mobileView === "month"}
-          onClick={() => setMobileView("month")}
+          onClick={() => {
+            setMobileView("month");
+            setRightView("month");
+          }}
         >
           Month
+        </button>
+        <button
+          type="button"
+          aria-pressed={mobileView === "year"}
+          onClick={() => {
+            setMobileView("year");
+            setRightView("year");
+          }}
+        >
+          Year
         </button>
       </nav>
     </main>
