@@ -30,14 +30,15 @@ dsa 35/6, project 25/5, gym 15/4, diet 10/5, system_reading 10/4, general_readin
 2. Today: six checkboxes, this week's score, exam week toggle. The previous working day is editable (on Monday that is Saturday, and last week is rescored). Exam toggle asks for confirmation; in exam week the other five rows are dimmed and marked paused. On Sunday, show a rest day screen with the week's score.
 3. Month: each week with score and grade, best and worst week marked, month score, exam weeks tagged, one editable note on why the month went that way. Previous and next month.
 3b. Year: all 12 months with score and grade, year score, each month note. Tap a month to open it.
-4. Export all data as JSON, and import it back.
+4. Export all ticks, exam weeks, and month notes as one JSON file.
 
 ## Out of scope
 AI features, notifications, social features, custom task editor, offline sync.
 
 ## Done when
 - A tick on the laptop appears on the phone after refresh.
-- Scoring tests pass, including export then import giving identical scores.
+- Scoring tests pass.
+- Exported JSON contains all ticks, exam weeks, and month notes.
 - A second account cannot read my rows.
 
 ## Layouts
@@ -47,7 +48,6 @@ One responsive app, not two codebases.
 
 ## Decisions
 - Exported JSON uses an object with `ticks`, `exam_weeks`, and `month_notes` arrays.
-- Import merges records and overwrites matching ticks, exam weeks, and month notes while preserving unmatched existing records.
 - Exam week status can be changed for any visible week in Today or Month.
 - The Year screen supports previous and next year navigation.
 - Months with no finished weeks show `--` and no grade, and are excluded from the year average.

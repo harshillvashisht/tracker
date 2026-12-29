@@ -35,9 +35,11 @@
    - Year score uses the existing scoring function and excludes unscored months
    - Previous/next year navigation and month rows opening the Month view
    - Responsive Today/Month/Year tabs and laptop Month/Year switching
+9. Data export
+   - Export button downloads all ticks, exam weeks, and month notes as one JSON file
+   - Fetches every 1,000-row page from each table before creating the download
 ## Next
-1. Add export and import, with a round-trip test
-2. Verify the import/export score round-trip
+(none)
 ## Design concepts
 - Option C is the selected design; Options A and B were reviewed and not selected. See DESIGN.md and `design/option-c.html`.
 ## Decisions

@@ -69,6 +69,25 @@ function shiftMonth(month: string, amount: number): string {
   return `${shifted.getFullYear()}-${String(shifted.getMonth() + 1).padStart(2, "0")}`;
 }
 
+async function loadAllPages<T>(
+  loadPage: (
+    from: number,
+    to: number,
+  ) => Promise<{ data: T[] | null; error: { message: string } | null }>,
+): Promise<T[]> {
+  const pageSize = 1000;
+  const rows: T[] = [];
+
+  for (let offset = 0; ; offset += pageSize) {
+    const { data, error } = await loadPage(offset, offset + pageSize - 1);
+    if (error) throw new Error(error.message);
+
+    const page = data ?? [];
+    rows.push(...page);
+    if (page.length < pageSize) return rows;
+  }
+}
+
 export default function App() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -99,6 +118,8 @@ export default function App() {
   const [yearNotes, setYearNotes] = useState<Record<string, string>>({});
   const [yearNotesLoading, setYearNotesLoading] = useState(false);
   const [yearNotesError, setYearNotesError] = useState("");
+  const [exporting, setExporting] = useState(false);
+  const [exportError, setExportError] = useState("");
   const [error, setError] = useState("");
   const examDialogRef = useRef<HTMLDialogElement>(null);
   const displayedScoreRef = useRef(0);
@@ -599,6 +620,59 @@ export default function App() {
     }
   }
 
+  async function exportData() {
+    const client = supabaseClient;
+    if (!client || exporting) return;
+
+    setExporting(true);
+    setExportError("");
+    try {
+      const [ticks, examWeeks, monthNotes] = await Promise.all([
+        loadAllPages<{ day: string; task: string }>(async (from, to) =>
+          await client
+            .from("ticks")
+            .select("day, task")
+            .order("day", { ascending: true })
+            .order("task", { ascending: true })
+            .range(from, to),
+        ),
+        loadAllPages<{ week_start: string }>(async (from, to) =>
+          await client
+            .from("exam_weeks")
+            .select("week_start")
+            .order("week_start", { ascending: true })
+            .range(from, to),
+        ),
+        loadAllPages<{ month: string; note: string }>(async (from, to) =>
+          await client
+            .from("month_notes")
+            .select("month, note")
+            .order("month", { ascending: true })
+            .range(from, to),
+        ),
+      ]);
+      const contents = JSON.stringify(
+        { ticks, exam_weeks: examWeeks, month_notes: monthNotes },
+        null,
+        2,
+      );
+      const downloadUrl = URL.createObjectURL(
+        new Blob([contents], { type: "application/json" }),
+      );
+      const downloadLink = document.createElement("a");
+      downloadLink.href = downloadUrl;
+      downloadLink.download = `tracker-export-${formatLocalDate(new Date())}.json`;
+      document.body.append(downloadLink);
+      downloadLink.click();
+      downloadLink.remove();
+      window.setTimeout(() => URL.revokeObjectURL(downloadUrl), 0);
+    } catch (exportError: unknown) {
+      setExportError(`Could not export tracker data: ${errorMessage(exportError)}`);
+    } finally {
+      setExporting(false);
+    }
+  }
+
   if (!supabaseClient) {
     return (
       <main className="app-shell">
@@ -696,11 +770,20 @@ export default function App() {
         </a>
         <div className="account-controls">
           <span className="user-email">{session.user.email}</span>
+          <button
+            className="text-button"
+            type="button"
+            disabled={exporting}
+            onClick={() => void exportData()}
+          >
+            {exporting ? "Exporting…" : "Export"}
+          </button>
           <button className="text-button" type="button" onClick={() => void signOut()}>
             Sign out
           </button>
         </div>
       </header>
+      {exportError && <p className="error-message" role="alert">{exportError}</p>}
 
       <div className="tracker-layout">
         <section className="today-panel" aria-labelledby="today-title">
