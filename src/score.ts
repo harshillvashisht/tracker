@@ -95,6 +95,11 @@ export function addDays(day: string, amount: number): string {
   return formatLocalDate(value);
 }
 
+export function getPreviousWorkingDay(day: string): string {
+  const weekday = parseLocalDate(day).getDay();
+  return addDays(day, weekday === 1 ? -2 : -1);
+}
+
 export function getWeekStart(day: string): string {
   const value = parseLocalDate(day);
   const mondayOffset = (value.getDay() + 6) % 7;

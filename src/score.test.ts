@@ -5,6 +5,7 @@ import {
   getFirstTickDay,
   getFinishedWeeks,
   getMonthScore,
+  getPreviousWorkingDay,
   getWeekEnd,
   getWeekMonth,
   getWeekStart,
@@ -87,6 +88,21 @@ describe("week calculations", () => {
   it("caps each task at its weight", () => {
     expect(scoreWeek(ticksForWeek("2026-01-05", { project: 6 }), "2026-01-05"))
       .toBe(25);
+  });
+});
+
+describe("previous working day", () => {
+  it("skips Sunday when today is Monday", () => {
+    expect(getPreviousWorkingDay("2026-01-12")).toBe("2026-01-10");
+  });
+
+  it("returns the day before for Tuesday through Saturday", () => {
+    expect(getPreviousWorkingDay("2026-01-13")).toBe("2026-01-12");
+    expect(getPreviousWorkingDay("2026-01-17")).toBe("2026-01-16");
+  });
+
+  it("returns Saturday for Sunday", () => {
+    expect(getPreviousWorkingDay("2026-01-11")).toBe("2026-01-10");
   });
 });
 
