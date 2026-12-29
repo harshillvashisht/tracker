@@ -1,0 +1,11 @@
+# Rules for agents working in this repo
+- Read SPEC.md first. Do not add anything it does not ask for. Ask if it is unclear.
+- Plan before editing: list files to change, then wait for approval.
+- One feature per change. Keep diffs small.
+- Scoring is pure functions in src/score.ts with no React or Supabase imports, tested in Vitest.
+- Dates are local calendar dates (YYYY-MM-DD). Never use toISOString() to get a date: it shifts days in India.
+- Never put the Supabase service_role key in the code or the repo. Only the anon or publishable key goes in the client.
+- Keep SQL in supabase/schema.sql.
+- After changes, run the verify skill and report real output.
+- At the start of a task, read PROGRESS.md and check it against the code. At the end, update it.
+- For any UI work, read DESIGN.md first.
